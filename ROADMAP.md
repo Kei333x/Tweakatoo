@@ -29,22 +29,21 @@ Planned ideas and improvements, in rough order of priority. No date is guarantee
 
 From the code review:
 
-- [ ] **Guaranteed reversibility**: undo available even when a change stops halfway, game mode that remembers the closed apps even after an interruption.
-- [ ] **More cautious deletions** in "Left unused": only real temporary folders, re-check of the file before deleting.
-- [ ] Crash Analyzer: PCIe, WHEA and WinDbg sections always visible in the dashboard even with a single graphics card.
-- [ ] **Keyboard use** and accessibility of the dashboard: process table, tabs, confirmation dialogs, status announcements, contrast.
-- [ ] Lighter dashboard: no refresh while the tab is hidden, table updated only where it changes.
-- [ ] More automated tests: process classification, the PC check-up and the actions (apply and undo).
+- [ ] **Changes interrupted by a power cut**: write the Journal entry before the change, so that it can be undone even if the monitor is closed by force.
+- [ ] Warning when undoing a change that a newer one has replaced.
+- [ ] Dashboard: no horizontal scrolling on very narrow windows; check with a screen reader.
+- [ ] Crash Analyzer: split the script into functions that can be tested one by one.
 
 Other:
 
 - [ ] Single executable (for example with PyInstaller), runnable without installing Python.
 - [ ] GPU counter reading that includes newly started processes right away.
 - [ ] Persistent settings (port, refresh interval, visible columns).
-- [ ] Cleanup: read the real location of the npm, pip, Yarn and pnpm caches (today the default folder is measured; for uv this is already the case) and evaluate the age of temporary files file by file rather than by the folder that contains them.
+- [ ] Cleanup: read the real location of the npm, pip, Yarn and pnpm caches (today the default folder is measured; for uv this is already the case).
 
 ## Done
 
+- [x] Undo of changes that stop halfway, more cautious deletions, keyboard use and accessibility, lighter dashboard and process reading, tests for every module (unreleased)
 - [x] Cleanup: **large files** on disk by category and a deletable "left unused" group (2.1)
 - [x] **Optimization** tab (PC check-up) with reversible fixes, **guided cleanup**, **game mode**, before/after **benchmark**, **Journal** with undo, sentinel **history**, **notification-area icon** with notifications and **automatic startup** (2.0)
 - [x] Integrated Crash Analyzer, bilingual, with a sentinel for critical events and the "System health" tab (1.3)

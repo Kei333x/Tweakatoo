@@ -16,7 +16,7 @@
 # ============================================================================
 param(
   [ValidateSet('', 'quick', 'full')][string]$Mode = '',
-  [int]$Days = 0,
+  [ValidateRange(0, 3650)][int]$Days = 0,  # 0 = default
   [ValidateSet('', 'it', 'en')][string]$Lang = '',
   [string]$OutDir = '',
   [switch]$Json,
@@ -43,10 +43,10 @@ try { [Threading.Thread]::CurrentThread.CurrentCulture = 'en-US' } catch {}
 
 # ---------------------------------------------------------------- parameters (also from environment variables)
 if (-not $Mode -and $env:CRASH_MODE) { $Mode = @{ '1' = 'quick'; '2' = 'full'; 'quick' = 'quick'; 'full' = 'full' }["$env:CRASH_MODE".ToLower()] }
-if (-not $Days) { $Days = if ($env:CRASH_DAYS) { [int]$env:CRASH_DAYS } else { 90 } }
+if (-not $Days) { $n = 0; $Days = if ([int]::TryParse("$env:CRASH_DAYS", [ref]$n) -and $n -ge 1 -and $n -le 3650) { $n } else { 90 } }
 if (-not $Lang -and $env:CRASH_LANG -in 'it', 'en') { $Lang = $env:CRASH_LANG }
 if (-not $Lang) { $Lang = 'en' }
-if (-not $WinDbg -and $env:CRASH_WINDBG) { $WinDbg = $env:CRASH_WINDBG }
+if (-not $WinDbg -and $env:CRASH_WINDBG -in 'ask', 'install', 'skip') { $WinDbg = $env:CRASH_WINDBG }
 if (-not $OutDir -and $env:CRASH_OUTDIR) { $OutDir = $env:CRASH_OUTDIR }
 $Interactive = -not $Mode
 if (-not $WinDbg) { $WinDbg = if ($Interactive) { 'ask' } else { 'skip' } }
@@ -207,7 +207,15 @@ try {
 # ---------------------------------------------------------------- helpers
 $EventReadErrors = @{}  # log name -> error: an unreadable log must not look like a log without events
 function Get-Events([hashtable]$f, [int]$max = 5000) {
-  try { return @(Get-WinEvent -FilterHashtable $f -MaxEvents $max -ErrorAction Stop) } catch { $failure = $_ }
+  foreach ($attempt in 1..3) {
+    try {
+      $read = @(Get-WinEvent -FilterHashtable $f -MaxEvents $max -ErrorAction Stop)
+      if ($read.Count -ge $max) { Add-ReadError ((L 'Event log "{0}"' 'Registro eventi "{0}"') -f "$($f.LogName) $($f.ProviderName)".Trim()) ((L 'only the newest {0} events were read' 'letti solo i {0} eventi più recenti') -f $max) }
+      return $read
+    } catch { $failure = $_ }
+    if ($failure.FullyQualifiedErrorId -match '^(NoMatching|LogsAndProvidersDontOverlap)') { break }
+    if ($attempt -lt 3) { Start-Sleep -Seconds 3 }   # with a busy PC Windows sometimes interrupts the reading of a long log
+  }
   if ($failure.FullyQualifiedErrorId -match '^(NoMatchingProvidersFound|LogsAndProvidersDontOverlap),') { return @() }
   if ($failure.FullyQualifiedErrorId -match '^NoMatchingEventsFound,') {
     # Without read permission a filtered query also answers "no events": a plain read tells the two cases apart
@@ -217,9 +225,11 @@ function Get-Events([hashtable]$f, [int]$max = 5000) {
   $EventReadErrors[$f.LogName] = "$failure"
   @()
 }
+$ReadErrors = [ordered]@{}  # what could not be read -> error: listed in the report
+function Add-ReadError($what, $failure) { if (-not $ReadErrors.Contains($what)) { $ReadErrors[$what] = "$failure"; Warn "${what}: $failure" } }
 function EvData($e) {
   $h = @{}
-  try { $x = [xml]$e.ToXml(); foreach ($d in $x.Event.EventData.Data) { if ($d.Name) { $h[$d.Name] = $d.'#text' } } } catch {}
+  try { $x = [xml]$e.ToXml(); foreach ($d in $x.Event.EventData.Data) { if ($d.Name) { $h[$d.Name] = $d.'#text' } } } catch { $h['ReadFailed'] = $true; Add-ReadError ((L 'Details of the {0} events' 'Dettagli degli eventi {0}') -f $e.ProviderName) $_ }
   $h
 }
 function Msg1($e) {
@@ -228,6 +238,22 @@ function Msg1($e) {
   ($m -replace '\s+', ' ').Trim()
 }
 function ToInt64($s) { try { if ("$s" -match '^0x') { [Convert]::ToInt64("$s", 16) } else { [int64]$s } } catch { 0 } }
+# Runs a console program with a time limit (seconds). Code is $null when it was stopped or did not start.
+function Invoke-Native([string]$exe, [string[]]$arguments, [int]$seconds) {
+  $file = [IO.Path]::GetTempFileName()
+  $res = @{ Code = $null; Lines = @(); Problem = '' }
+  try {
+    $pr = Start-Process -FilePath $exe -ArgumentList $arguments -RedirectStandardOutput $file -NoNewWindow -PassThru -ErrorAction Stop
+    $null = $pr.Handle   # without it PowerShell 5.1 loses the exit code
+    if ($pr.WaitForExit($seconds * 1000)) { $res.Code = $pr.ExitCode }
+    else {
+      $res.Problem = (L 'stopped after {0} minutes' 'interrotto dopo {0} minuti') -f [math]::Round($seconds / 60, 1)
+      try { $pr.Kill(); [void]$pr.WaitForExit(5000) } catch {}
+    }
+    $res.Lines = @(Clean-Lines (([IO.File]::ReadAllText($file, [Console]::OutputEncoding) -replace "`0", '') -split "`r*`n"))
+  } catch { $res.Problem = "$_" } finally { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
+  $res
+}
 function Clean-Lines($lines) { $lines | ForEach-Object { ($_ -replace "`0", '' -split "`r")[-1] } | Where-Object { $_.Trim() -and $_ -notmatch '\d+(\.\d+)?\s*%' } }
 
 # Most common blue screen codes: name, category, explanation (en, it)
@@ -269,6 +295,7 @@ $BugDb = @{
   0x13A = @('KERNEL_MODE_HEAP_CORRUPTION', 'driver', 'Kernel heap corrupted: usually a driver.', 'Heap del kernel danneggiato: di solito un driver.')
   0x141 = @('VIDEO_ENGINE_TIMEOUT_DETECTED', 'gpu', 'GPU engine timeout.', 'Timeout di un motore della GPU.')
   0x154 = @('UNEXPECTED_STORE_EXCEPTION', 'disk', 'Error in compressed memory store/disk: SSD, firmware or RAM.', 'Errore nell''archivio di memoria compressa o nel disco: SSD, firmware o RAM.')
+  0xC000021A = @('STATUS_SYSTEM_PROCESS_TERMINATED', 'system', 'An essential Windows process (winlogon or csrss) died: system files, disk or a recently installed program.', 'Un processo essenziale di Windows (winlogon o csrss) si è chiuso: file di sistema, disco o un programma installato da poco.')
   0x1E3 = @('INVALID_CRUNTIME_PARAMETER', 'driver', 'Invalid parameter in a kernel component.', 'Parametro non valido in un componente del kernel.')
 }
 $CatAction = @{
@@ -280,14 +307,16 @@ $CatAction = @{
   system = (L 'Run "sfc /scannow" and "DISM /Online /Cleanup-Image /RestoreHealth"; also check the disk.' "Esegui ""sfc /scannow"" e ""DISM /Online /Cleanup-Image /RestoreHealth""; controlla anche il disco.")
 }
 $CatName = @{ ram = (L 'RAM / memory' 'RAM / memoria'); driver = 'Driver'; gpu = (L 'Graphics card' 'Scheda video'); disk = (L 'Disk / storage' 'Disco / archiviazione'); hw = (L 'Hardware (CPU/motherboard/power)' 'Hardware (CPU/scheda madre/alimentazione)'); system = (L 'System files' 'File di sistema') }
+# Hexadecimal keys are 32-bit signed numbers: a plain [int] conversion fails from 0x80000000 on
+function Find-Bug([int64]$code) { $BugDb[[BitConverter]::ToInt32([BitConverter]::GetBytes($code), 0)] }
 function Describe-Bug([int64]$code, [uint64]$p1) {
   if ($code -eq 0x1A -and $p1 -eq 0x3F) { return @((L 'MEMORY_MANAGEMENT (0x3F: corrupted page file page)' 'MEMORY_MANAGEMENT (0x3F: pagina del file di paging danneggiata)'), 'disk', (L 'A page read back from the page file differed from what was written: data corrupted by the disk/controller (or RAM).' 'Una pagina riletta dal file di paging era diversa da quella scritta: dati danneggiati da disco/controller (o RAM).')) }
-  $d = $BugDb[[int]$code]
+  $d = Find-Bug $code
   if ($d) { return @($d[0], $d[1], $(if ($Lang -eq 'it') { $d[3] } else { $d[2] })) }
   @(('code 0x{0:X}' -f $code), 'driver', (L 'Less common code: see the WinDbg analysis.' "Codice meno comune: vedi l'analisi WinDbg."))
 }
 function Bug-Query([int64]$code, [uint64]$p1) {
-  $d = $BugDb[[int]$code]; $nm = if ($d) { $d[0] } else { '' }
+  $d = Find-Bug $code; $nm = if ($d) { $d[0] } else { '' }
   $q = "BSOD 0x{0:X8} $nm" -f $code
   if ($code -eq 0x1A) { $q += (' parameter 0x{0:X}' -f $p1) }
   $q
@@ -419,7 +448,7 @@ if ($IntelVmin) {
 }
 
 # Graphics card PCIe link (any vendor, from the device properties)
-function PnpProp($id, $keys) { $h = @{}; try { Get-PnpDeviceProperty -InstanceId $id -KeyName $keys -ErrorAction Stop | ForEach-Object { $h[$_.KeyName] = $_.Data } } catch {}; $h }
+function PnpProp($id, $keys) { $h = @{}; try { Get-PnpDeviceProperty -InstanceId $id -KeyName $keys -ErrorAction Stop | ForEach-Object { $h[$_.KeyName] = $_.Data } } catch { Add-ReadError (L 'Device properties (PCIe link)' 'Proprietà dei dispositivi (collegamento PCIe)') $_ }; $h }
 $GpuLinks = @()
 $nvsmi = (Get-Command nvidia-smi -ErrorAction SilentlyContinue).Source
 if (-not $nvsmi -and (Test-Path "$env:windir\System32\nvidia-smi.exe")) { $nvsmi = "$env:windir\System32\nvidia-smi.exe" }
@@ -462,14 +491,14 @@ try {
       Add-Finding 'INFO' ((L 'Old graphics driver: {0}' 'Driver video datato: {0}') -f $d.FriendlyName) "Driver $($vc.DriverVersion) $(L 'dated' 'del') $($vc.DriverDate.ToString('yyyy-MM-dd'))." (L 'Install a recent driver from the GPU manufacturer''s website, especially if there are graphics-related crashes.' 'Installa un driver recente dal sito del produttore della GPU, soprattutto se ci sono crash legati alla grafica.') 'sec-platform' "$($d.FriendlyName) latest driver"
     }
   }
-} catch { Warn "PCIe: $_" }
+} catch { Add-ReadError (L 'Graphics card PCIe link' 'Collegamento PCIe della scheda video') $_ }
 
 # ---------------------------------------------------------------- 3. disks
 Step (L 'Disk health (SMART / reliability counters)' 'Salute dei dischi (SMART / contatori di affidabilità)')
 $DiskRows = @()
 try {
   foreach ($d in Get-PhysicalDisk | Sort-Object DeviceId) {
-    $rc = $null; try { $rc = $d | Get-StorageReliabilityCounter -ErrorAction Stop } catch {}
+    $rc = $null; try { $rc = $d | Get-StorageReliabilityCounter -ErrorAction Stop } catch { Add-ReadError (L 'SMART counters of the disks' 'Contatori SMART dei dischi') $_ }
     $o = [ordered]@{}
     $o[(L 'Disk' 'Disco')] = $d.FriendlyName; $o[(L 'Type' 'Tipo')] = "$($d.MediaType)"; $o['Bus'] = "$($d.BusType)"; $o['GB'] = [math]::Round($d.Size / 1GB)
     $o[(L 'Health' 'Salute')] = "$($d.HealthStatus)"; $o[(L 'Status' 'Stato')] = "$($d.OperationalStatus)"; $o['Firmware'] = $d.FirmwareVersion
@@ -486,7 +515,7 @@ try {
     if ($rc -and $rc.Wear -ge 80) { Add-Finding 'MEDIUM' "$(L 'SSD heavily worn' 'SSD molto usurato'): $($d.FriendlyName)" "$(L 'Wear' 'Usura') $($rc.Wear)%." (L 'Plan a replacement and back up your data.' 'Pianifica la sostituzione e fai un backup dei dati.') 'sec-disks' "$($d.FriendlyName) SSD wear level" }
     if ($rc -and $rc.Temperature -ge 70) { Add-Finding 'MEDIUM' "$(L 'Hot disk' 'Disco caldo'): $($d.FriendlyName)" "$(L 'Current temperature' 'Temperatura attuale') $($rc.Temperature) C." (L 'Improve disk/SSD cooling (M.2 heatsink, airflow).' "Migliora il raffreddamento del disco/SSD (dissipatore M.2, flusso d'aria).") 'sec-disks' "$($d.FriendlyName) high temperature" }
   }
-} catch { Warn "$(L 'Could not read disks' 'Impossibile leggere i dischi'): $_" }
+} catch { Add-ReadError (L 'Disks' 'Dischi') $_ }
 $VolRows = @(Get-Volume -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter } | Sort-Object DriveLetter | ForEach-Object {
   $o = [ordered]@{}; $o[(L 'Drive' 'Unità')] = "$($_.DriveLetter):"; $o[(L 'Label' 'Etichetta')] = $_.FileSystemLabel; $o['FS'] = $_.FileSystem
   $o[(L 'Total GB' 'GB totali')] = [math]::Round($_.Size / 1GB, 1); $o[(L 'Free GB' 'GB liberi')] = [math]::Round($_.SizeRemaining / 1GB, 1); $o[(L 'Health' 'Salute')] = "$($_.HealthStatus)"
@@ -517,10 +546,10 @@ if ($isLaptop) { try { powercfg /batteryreport /output (Join-Path $RawDir 'batte
 
 # ---------------------------------------------------------------- 5. events
 Step ((L 'Reading event logs for the last {0} days' 'Lettura dei registri eventi degli ultimi {0} giorni') -f $Days)
-$sysErr  = Get-Events @{ LogName = 'System'; Level = 1, 2, 3; StartTime = $since } 8000
-$sysLife = Get-Events @{ LogName = 'System'; Id = 41, 42, 1074, 6005, 6006, 6008, 1001; StartTime = $since } 3000
-$appWer  = Get-Events @{ LogName = 'Application'; ProviderName = 'Windows Error Reporting'; Id = 1001; StartTime = $since } 3000
-$appErr  = Get-Events @{ LogName = 'Application'; ProviderName = 'Application Error'; Id = 1000; StartTime = $since } 3000
+$sysErr  = @(Get-Events @{ LogName = 'System'; Level = 1, 2, 3; StartTime = $since } 8000)
+$sysLife = @(Get-Events @{ LogName = 'System'; Id = 41, 42, 1074, 6005, 6006, 6008, 1001; StartTime = $since } 3000)
+$appWer  = @(Get-Events @{ LogName = 'Application'; ProviderName = 'Windows Error Reporting'; Id = 1001; StartTime = $since } 3000)
+$appErr  = @(Get-Events @{ LogName = 'Application'; ProviderName = 'Application Error'; Id = 1000; StartTime = $since } 3000)
 Info ((L 'Events read: system(errors/warnings)={0}, startup/shutdown={1}, WER={2}, app crashes={3}' 'Eventi letti: sistema (errori/avvisi)={0}, avvio/arresto={1}, WER={2}, crash delle app={3}') -f $sysErr.Count, $sysLife.Count, $appWer.Count, $appErr.Count)
 foreach ($log in @($EventReadErrors.Keys)) {
   Warn ((L 'Event log "{0}" not read: {1}' 'Registro eventi "{0}" non letto: {1}') -f $log, $EventReadErrors[$log])
@@ -554,6 +583,7 @@ $Kp41Rows = foreach ($e in $kp41) {
     if ($code -ne 0 -or $bsodNear) { 'BSOD' }
     elseif ("$($d.LongPowerButtonPressDetected)" -eq 'true' -or (ToInt64 $d.PowerButtonTimestamp) -ne 0) { 'BUTTON' }
     elseif ((ToInt64 $d.SleepInProgress) -ne 0) { 'SLEEP' }
+    elseif ($d.ReadFailed) { 'UNKNOWN' }
     else { 'SUDDEN' }
   $prev = $ev6008 | Where-Object { [math]::Abs(($_.TimeCreated - $e.TimeCreated).TotalMinutes) -lt 15 } | Select-Object -First 1
   [pscustomobject]@{ Reboot = $e.TimeCreated; Type = $type; Code = $(if ($code) { '0x{0:X}' -f $code } else { '' }); Shutdown = $(if ($prev) { (Msg1 $prev) } else { '' }) }
@@ -764,6 +794,7 @@ foreach ($r in $Kp41Rows) {
     'BSOD'   { Add-Ev $r.Reboot 'crash' 'high' "$(L 'Unexpected shutdown caused by a blue screen' 'Spegnimento imprevisto causato da una schermata blu') $($r.Code)" "$nextStart $($r.Shutdown)" "Kernel-Power 41 bugcheck $($r.Code)" }
     'BUTTON' { Add-Ev $r.Reboot 'crash' 'med' (L 'Forced shutdown: power button held down' 'Spegnimento forzato: tasto di accensione tenuto premuto') "$nextStart $(L 'The PC was probably frozen.' 'Probabilmente il PC era bloccato.') $($r.Shutdown)" 'Kernel-Power 41 PowerButtonTimestamp PC freezes' }
     'SLEEP'  { Add-Ev $r.Reboot 'crash' 'med' (L 'Crash during sleep / hibernation' 'Crash durante sospensione / ibernazione') "$nextStart $($r.Shutdown)" 'Kernel-Power 41 SleepInProgress crash' }
+    'UNKNOWN' { Add-Ev $r.Reboot 'crash' 'high' (L 'Unexpected shutdown: the cause could not be read' 'Spegnimento imprevisto: causa non leggibile') "$nextStart $($r.Shutdown)" 'Kernel-Power 41' }
     default  { Add-Ev $r.Reboot 'crash' 'high' (L 'SUDDEN power-off without a blue screen' 'Spegnimento IMPROVVISO senza schermata blu') "$nextStart $(L 'Typical of power supply / overheating.' 'Tipico di alimentazione / surriscaldamento.') $($r.Shutdown)" 'Kernel-Power 41 BugcheckCode 0 PC turns off suddenly' }
   }
 }
@@ -817,7 +848,7 @@ function Read-DumpHeader($path) {
   } catch { $null }
 }
 $Dumps = @()
-if (Test-Path $mdDir) { $Dumps += @(Get-ChildItem $mdDir -Filter *.dmp -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending) }
+try { if (Test-Path $mdDir -ErrorAction Stop) { $Dumps += @(Get-ChildItem $mdDir -Filter *.dmp -ErrorAction Stop | Sort-Object LastWriteTime -Descending) } } catch { Add-ReadError (L 'Minidump folder' 'Cartella dei minidump') $_ }
 $memInfo = if (Test-Path $memDmp) { Get-Item $memDmp } else { $null }
 $DumpDir = Join-Path $OutDir 'minidump'
 $DumpRows = foreach ($f in $Dumps) {
@@ -847,15 +878,15 @@ try {
     $o[(L 'Version' 'Versione')] = $vi.FileVersion; $o[(L 'Date' 'Data')] = (Get-Item -LiteralPath $p).LastWriteTime.ToString('yyyy-MM-dd'); $o['File'] = $p; $o['Search'] = "$([IO.Path]::GetFileName($p)) driver BSOD"
     $DrvRows += [pscustomobject]$o
   }
-} catch { Warn "Driver: $_" }
+} catch { Add-ReadError (L 'Running drivers' 'Driver in esecuzione') $_ }
 $DrvRows = @($DrvRows | Sort-Object { $_.((L 'Vendor' 'Produttore')) }, Driver)
 Info ((L 'Running non-Microsoft drivers: {0}' 'Driver non Microsoft in esecuzione: {0}') -f $DrvRows.Count)
 $drvText = { "$($_.Driver) $($_.((L 'Vendor' 'Produttore'))) $($_.((L 'Description' 'Descrizione')))" }
-$risky = @($DrvRows | Where-Object { (& $drvText) -match 'avast|avg|kaspersky|mcafee|norton|symantec|bitdefender|eset|sophos|malwarebytes|vanguard|vgk|easyanticheat|battleye|faceit|rtcore|msio|asio|gdrv|winring|inpout|winio|physmem|cpuz|hwinfo|aida|razer|corsair|icue|armoury|aura|lghub|nzxt|throttlestop|xtu|ryzen master|amdryzenmaster|riot|openrgb|signalrgb|lian' })
+$risky = @($DrvRows | Where-Object { (& $drvText) -match '\b(avast|avg|kaspersky|mcafee|norton|symantec|bitdefender|eset|sophos|malwarebytes|vanguard|vgk|easyanticheat|battleye|faceit|rtcore|msio|asio|gdrv|winring|inpout|winio|physmem|cpuz|hwinfo|aida|razer|corsair|icue|armoury|aura|lghub|nzxt|throttlestop|xtu|ryzen master|amdryzenmaster|riot|openrgb|signalrgb|lian\b|lianli)' })
 if ($risky.Count) { Add-Finding 'INFO' (L 'Antivirus/anti-cheat/overclocking/RGB drivers present' 'Presenti driver di antivirus, anti-cheat, overclock o RGB') (($risky | ForEach-Object { "$($_.Driver) ($($_.((L 'Vendor' 'Produttore'))))" }) -join ', ') (L 'These drivers are frequently involved in blue screens: if the BSODs are of the "Driver" type, try temporarily uninstalling these programs.' 'Questi driver sono spesso coinvolti nelle schermate blu: se le BSOD sono di tipo "Driver", prova a disinstallare temporaneamente questi programmi.') 'sec-drivers' "$(($risky | Select-Object -First 1).Driver) driver BSOD" }
 
 # Several RGB programs at once: they compete for the RAM SMBus and the USB controllers
-$rgbFamilies = [ordered]@{ 'Corsair iCUE' = 'corsair|icue|CorsairLLAccess'; 'OpenRGB' = 'openrgb'; 'SignalRGB' = 'signalrgb|signal rgb'; 'ASUS Armoury/Aura' = 'armoury|aura|lightingservice|asus.*light'; 'MSI Center/Mystic Light' = 'mystic|msi.*center|msi.*light'; 'GIGABYTE RGB Fusion/GCC' = 'rgb fusion|gigabyte control|\bgcc\b|gdrv'; 'NZXT CAM' = 'nzxt'; 'Lian Li L-Connect' = 'l-connect|lianli|lian li'; 'Razer Synapse/Chroma' = 'razer|chroma'; 'Logitech G Hub' = 'lghub|g hub' }
+$rgbFamilies = [ordered]@{ 'Corsair iCUE' = 'corsair|icue|CorsairLLAccess'; 'OpenRGB' = 'openrgb'; 'SignalRGB' = 'signalrgb|signal rgb'; 'ASUS Armoury/Aura' = 'armoury|\baura|lightingservice|asus.*light'; 'MSI Center/Mystic Light' = 'mystic|msi.*center|msi.*light'; 'GIGABYTE RGB Fusion/GCC' = 'rgb fusion|gigabyte control|\bgcc\b|gdrv'; 'NZXT CAM' = 'nzxt'; 'Lian Li L-Connect' = 'l-connect|lianli|lian li'; 'Razer Synapse/Chroma' = 'razer|chroma'; 'Logitech G Hub' = 'lghub|g hub' }
 $svcText = (@(Get-CimInstance Win32_Service -ErrorAction SilentlyContinue | Where-Object { $_.State -eq 'Running' } | ForEach-Object { "$($_.Name) $($_.DisplayName) $($_.PathName)" }) + @($DrvRows | ForEach-Object { & $drvText })) -join "`n"
 $rgbFound = @($rgbFamilies.Keys | Where-Object { $svcText -match $rgbFamilies[$_] })
 if ($rgbFound.Count -ge 2) { Add-Finding 'INFO' ((L '{0} RGB/lighting programs running together' '{0} programmi RGB/illuminazione attivi insieme') -f $rgbFound.Count) ($rgbFound -join ', ') (L 'Several lighting programs accessing the same RAM (SMBus) and USB controllers can conflict: stuck lights, stutters, freezes. Keep a single one in control of each device.' 'Più programmi di illuminazione che accedono alla stessa RAM (SMBus) e agli stessi controller USB possono andare in conflitto: luci bloccate, scatti, blocchi. Tieni un solo programma a controllare ciascun dispositivo.') 'sec-drivers' "$($rgbFound[0]) $($rgbFound[1]) conflict SMBus" }
@@ -869,13 +900,33 @@ try {
     $o = [ordered]@{}; $o[(L 'Device' 'Dispositivo')] = $_.Name; $o[(L 'Error code' 'Codice di errore')] = $_.ConfigManagerErrorCode; $o['Hardware ID'] = (@($_.HardwareID) | Select-Object -First 1); $o['Search'] = "Device Manager code $($_.ConfigManagerErrorCode) $($_.Name)"
     [pscustomobject]$o })
   if ($ProbDevRows.Count) { Add-Finding 'INFO' ((L '{0} device(s) with problems in Device Manager' '{0} dispositivi con problemi in Gestione dispositivi') -f $ProbDevRows.Count) (($ProbDevRows | ForEach-Object { "$($_.((L 'Device' 'Dispositivo'))) ($(L 'code' 'codice') $($_.((L 'Error code' 'Codice di errore'))))" }) -join '; ') (L 'Install the correct driver for these devices.' 'Installa il driver corretto per questi dispositivi.') 'sec-drivers' "Device Manager error code $(($ProbDevRows | Select-Object -First 1).((L 'Error code' 'Codice di errore')))" }
-} catch {}
+} catch { Add-ReadError (L 'Devices and their drivers' 'Dispositivi e relativi driver') $_ }
 try { Get-HotFix | Sort-Object InstalledOn -Descending | Select-Object -First 15 HotFixID, Description, InstalledOn | Export-Csv (Join-Path $RawDir 'updates.csv') -NoTypeInformation -Encoding UTF8 } catch {}
 
 # ---------------------------------------------------------------- 8. full analysis
 $Tests = [ordered]@{}
 $Analyses = @()
 if ($Full) {
+  # When the dashboard stops the analysis only this process is closed: the job makes Windows close its child programs too
+  Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class ChildJob {
+  [DllImport("kernel32.dll")] static extern IntPtr CreateJobObjectW(IntPtr sa, IntPtr name);
+  [DllImport("kernel32.dll")] static extern bool SetInformationJobObject(IntPtr job, int cls, IntPtr info, int size);
+  [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+  [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+  static IntPtr job;
+  static bool Limit(int flags) { // JOBOBJECT_EXTENDED_LIMIT_INFORMATION: LimitFlags is at offset 16
+    int size = IntPtr.Size == 8 ? 144 : 112; IntPtr info = Marshal.AllocHGlobal(size);
+    try { for (int i = 0; i < size; i++) Marshal.WriteByte(info, i, 0); Marshal.WriteInt32(info, 16, flags); return SetInformationJobObject(job, 9, info, size); }
+    finally { Marshal.FreeHGlobal(info); }
+  }
+  public static bool Start() { job = CreateJobObjectW(IntPtr.Zero, IntPtr.Zero); return job != IntPtr.Zero && Limit(0x2000) && AssignProcessToJobObject(job, GetCurrentProcess()); }
+  public static bool Release() { return job == IntPtr.Zero || Limit(0); }
+}
+'@
+  if (-not [ChildJob]::Start()) { Warn (L 'If the analysis is stopped, some of its programs may keep running.' 'Se l''analisi viene interrotta, alcuni dei suoi programmi possono restare in esecuzione.') }
   # ---- WinDbg
   Step (L 'Analyzing dumps with WinDbg' 'Analisi dei dump con WinDbg')
   function Find-Cdb {
@@ -899,8 +950,9 @@ if ($Full) {
       }
       if ($doInstall) {
         Info (L 'Installing WinDbg with winget...' 'Installazione di WinDbg con winget...')
-        & $winget install --id Microsoft.WinDbg -e --silent --accept-package-agreements --accept-source-agreements | Out-Null
+        $inst = Invoke-Native $winget 'install', '--id', 'Microsoft.WinDbg', '-e', '--silent', '--accept-package-agreements', '--accept-source-agreements' 900
         $cdb = Find-Cdb
+        if (-not $cdb) { Add-ReadError (L 'WinDbg installation' 'Installazione di WinDbg') $(if ($inst.Problem) { $inst.Problem } else { (L 'winget exit code 0x{0:X8}' 'codice di winget 0x{0:X8}') -f $inst.Code }) }
       }
     }
     if (-not $cdb) { Warn (L 'WinDbg not available: detailed dump analysis skipped (the dumps are still included in the report).' "WinDbg non disponibile: analisi dettagliata dei dump saltata (i dump sono comunque inclusi nel report).") }
@@ -943,20 +995,29 @@ if ($Full) {
 
   # ---- chkdsk
   Step ((L 'Checking the {0} file system (read-only chkdsk)' 'Controllo del file system di {0} (chkdsk in sola lettura)') -f $env:SystemDrive)
-  $out = Clean-Lines (& "$SysDir\cmd.exe" /c "$SysDir\chkdsk.exe $env:SystemDrive 2>&1")
-  $rc = $LASTEXITCODE
-  $out | Out-File (Join-Path $RawDir 'chkdsk.txt') -Encoding UTF8
-  $Tests[(L 'chkdsk (read-only)' 'chkdsk (sola lettura)')] = $(if ($rc -eq 0) { L 'OK - no errors' 'OK - nessun errore' } else { (L 'ERRORS FOUND (exit code {0}) - see data\chkdsk.txt' 'ERRORI TROVATI (codice {0}) - vedi data\chkdsk.txt') -f $rc })
-  if ($rc -ne 0) { Add-Finding 'MEDIUM' (L 'chkdsk found file system errors' 'chkdsk ha trovato errori nel file system') "$(L 'Exit code' 'Codice di uscita') $rc." (L 'From an administrator prompt run "chkdsk C: /f" and restart.' 'Da un prompt come amministratore esegui "chkdsk C: /f" e riavvia.') 'sec-tests' 'chkdsk errors found cannot continue in read-only mode' }
+  $notRun = L 'not run' 'non eseguito'
+  $adminOnly = "$notRun$(L ': administrator rights are required' ': servono i diritti di amministratore')"
+  $keyChk = L 'chkdsk (read-only)' 'chkdsk (sola lettura)'
+  if (-not $AsAdmin) { $Tests[$keyChk] = $adminOnly }
+  else {
+    $chk = Invoke-Native "$SysDir\chkdsk.exe" $env:SystemDrive 1800
+    $rc = $chk.Code
+    $chk.Lines | Out-File (Join-Path $RawDir 'chkdsk.txt') -Encoding UTF8
+    $Tests[$keyChk] = $(if ($null -eq $rc) { "${notRun}: $($chk.Problem)" } elseif ($rc -eq 0) { L 'OK - no errors' 'OK - nessun errore' } else { (L 'ERRORS FOUND (exit code {0}) - see data\chkdsk.txt' 'ERRORI TROVATI (codice {0}) - vedi data\chkdsk.txt') -f $rc })
+    if ($rc) { Add-Finding 'MEDIUM' (L 'chkdsk found file system errors' 'chkdsk ha trovato errori nel file system') "$(L 'Exit code' 'Codice di uscita') $rc." (L 'From an administrator prompt run "chkdsk C: /f" and restart.' 'Da un prompt come amministratore esegui "chkdsk C: /f" e riavvia.') 'sec-tests' 'chkdsk errors found cannot continue in read-only mode' }
+  }
 
   # ---- sfc / dism
   Step (L 'Verifying system files (DISM and SFC, a few minutes)' 'Verifica dei file di sistema (DISM e SFC, qualche minuto)')
-  $dism = (Clean-Lines (DISM /Online /Cleanup-Image /CheckHealth)) -join "`r`n"; $dRc = $LASTEXITCODE
-  $sfc = (Clean-Lines (sfc /verifyonly)) -join "`r`n"; $sRc = $LASTEXITCODE
-  "DISM CheckHealth (exit $dRc)`r`n$dism`r`n`r`nSFC /verifyonly (exit $sRc)`r`n$sfc" | Out-File (Join-Path $RawDir 'dism-sfc.txt') -Encoding UTF8
-  $Tests['DISM CheckHealth'] = $(if ($dRc -eq 0) { 'OK' } else { (L 'exit code {0} - see data\dism-sfc.txt' 'codice {0} - vedi data\dism-sfc.txt') -f $dRc })
-  $Tests['SFC verifyonly'] = $(if ($sRc -eq 0) { L 'OK - no integrity violations' 'OK - nessuna violazione di integrità' } else { (L 'VIOLATIONS FOUND (exit code {0}) - see data\dism-sfc.txt' 'VIOLAZIONI TROVATE (codice {0}) - vedi data\dism-sfc.txt') -f $sRc })
-  if ($sRc -ne 0) { Add-Finding 'MEDIUM' (L 'Damaged system files' 'File di sistema danneggiati') (L 'SFC found Windows files that failed the integrity check.' "SFC ha trovato file di Windows che non superano il controllo di integrità.") $CatAction.system 'sec-tests' 'sfc found integrity violations fix DISM RestoreHealth' }
+  if (-not $AsAdmin) { $Tests['DISM CheckHealth'] = $adminOnly; $Tests['SFC verifyonly'] = $adminOnly }
+  else {
+    $dism = Invoke-Native "$SysDir\Dism.exe" '/Online', '/Cleanup-Image', '/CheckHealth' 900; $dRc = $dism.Code
+    $sfc = Invoke-Native "$SysDir\sfc.exe" '/verifyonly' 2700; $sRc = $sfc.Code
+    "DISM CheckHealth (exit $dRc) $($dism.Problem)`r`n$($dism.Lines -join "`r`n")`r`n`r`nSFC /verifyonly (exit $sRc) $($sfc.Problem)`r`n$($sfc.Lines -join "`r`n")" | Out-File (Join-Path $RawDir 'dism-sfc.txt') -Encoding UTF8
+    $Tests['DISM CheckHealth'] = $(if ($null -eq $dRc) { "${notRun}: $($dism.Problem)" } elseif ($dRc -eq 0) { 'OK' } else { (L 'exit code {0} - see data\dism-sfc.txt' 'codice {0} - vedi data\dism-sfc.txt') -f $dRc })
+    $Tests['SFC verifyonly'] = $(if ($null -eq $sRc) { "${notRun}: $($sfc.Problem)" } elseif ($sRc -eq 0) { L 'OK - no integrity violations' 'OK - nessuna violazione di integrità' } else { (L 'VIOLATIONS FOUND (exit code {0}) - see data\dism-sfc.txt' 'VIOLAZIONI TROVATE (codice {0}) - vedi data\dism-sfc.txt') -f $sRc })
+    if ($sRc) { Add-Finding 'MEDIUM' (L 'Damaged system files' 'File di sistema danneggiati') (L 'SFC found Windows files that failed the integrity check.' "SFC ha trovato file di Windows che non superano il controllo di integrità.") $CatAction.system 'sec-tests' 'sfc found integrity violations fix DISM RestoreHealth' }
+  }
 
   # ---- RAM and disk tests
   Add-Type -TypeDefinition @'
@@ -993,10 +1054,13 @@ public static class CrashTests {
     const int chunk = 4 * 1024 * 1024; int nChunks = totalMB / 4; int per = chunk / 8;
     IntPtr buf = VirtualAlloc(IntPtr.Zero, (UIntPtr)chunk, 0x3000, 0x04);
     long[] arr = new long[per]; long[] rd = new long[per]; long bad = 0; double ws = 0, rs = 0;
+    // Held open with "delete on close": Windows removes the test file even when this process is stopped halfway
+    IntPtr hold = CreateFileW(path, 0x00010000, 7, IntPtr.Zero, 2, 0x04000000, IntPtr.Zero);
+    if (hold == new IntPtr(-1)) { int e = Marshal.GetLastWin32Error(); VirtualFree(buf, UIntPtr.Zero, 0x8000); return new long[] { totalMB, passes, 0, 0, 0, e, 1 }; }
     try {
       for (int p = 0; p < passes; p++) {
         ulong seed = 0xA5A5A5A5DEADBEEFUL + (ulong)p * 7919UL;
-        IntPtr h = CreateFileW(path, 0xC0000000, 0, IntPtr.Zero, 2, 0xA0000000, IntPtr.Zero);
+        IntPtr h = CreateFileW(path, 0xC0000000, 7, IntPtr.Zero, 5, 0xA0000000, IntPtr.Zero);
         if (h == new IntPtr(-1)) return new long[] { totalMB, passes, bad, 0, 0, Marshal.GetLastWin32Error(), 1 };
         var sw = Stopwatch.StartNew();
         for (int c = 0; c < nChunks; c++) {
@@ -1005,7 +1069,7 @@ public static class CrashTests {
           if (!WriteFile(h, buf, (uint)chunk, out w, IntPtr.Zero) || w != chunk) { int e = Marshal.GetLastWin32Error(); CloseHandle(h); return new long[] { totalMB, passes, bad, 0, 0, e, 2 }; }
         }
         CloseHandle(h); ws = totalMB / sw.Elapsed.TotalSeconds;
-        h = CreateFileW(path, 0x80000000, 0, IntPtr.Zero, 3, 0x20000000, IntPtr.Zero);
+        h = CreateFileW(path, 0x80000000, 7, IntPtr.Zero, 3, 0x20000000, IntPtr.Zero);
         sw.Restart(); long badChunks = 0;
         for (int c = 0; c < nChunks; c++) {
           uint r; if (!ReadFile(h, buf, (uint)chunk, out r, IntPtr.Zero) || r != chunk) { int e = Marshal.GetLastWin32Error(); CloseHandle(h); return new long[] { totalMB, passes, bad, (long)ws, 0, e, 3 }; }
@@ -1015,7 +1079,7 @@ public static class CrashTests {
         CloseHandle(h); rs = totalMB / sw.Elapsed.TotalSeconds; bad += badChunks;
         Console.WriteLine("    pass {0}/{1}: corrupted blocks = {2} (write {3:N0} MB/s, read {4:N0} MB/s)", p + 1, passes, badChunks, ws, rs);
       }
-    } finally { VirtualFree(buf, UIntPtr.Zero, 0x8000); }
+    } finally { CloseHandle(hold); VirtualFree(buf, UIntPtr.Zero, 0x8000); }
     return new long[] { totalMB, passes, bad, (long)ws, (long)rs, 0, 0 };
   }
 }
@@ -1052,8 +1116,11 @@ Step (L 'Generating the report' 'Creazione del report')
 if (-not $Kp41Rows.Count -and -not $BsodRows.Count -and -not $EventReadErrors['System']) {
   Add-Finding 'INFO' ((L 'No unexpected shutdowns logged in the last {0} days' 'Nessuno spegnimento imprevisto registrato negli ultimi {0} giorni') -f $Days) (L 'Windows did not record any crash or sudden shutdown in this period.' 'Windows non ha registrato crash o spegnimenti improvvisi in questo periodo.') (L 'If the problem exists, it may be sleep/hibernation, a monitor turning off (PC still on) or older events: run again with a longer period.' 'Se il problema esiste, può trattarsi di sospensione/ibernazione, di un monitor che si spegne (col PC acceso) o di eventi più vecchi: ripeti con un periodo più lungo.') '' 'PC turns off but no Kernel-Power 41 event'
 }
+if (-not $AsAdmin) { Add-Finding 'INFO' (L 'Analysis run without administrator rights' 'Analisi eseguita senza diritti di amministratore') (L 'Some dumps, logs and disk counters are readable only by administrators: they may be missing from this report.' 'Alcuni dump, registri e contatori dei dischi sono leggibili solo dagli amministratori: in questo report possono mancare.') (L 'For a complete result run the analysis again as administrator.' 'Per un risultato completo ripeti l''analisi come amministratore.') }
+if ($ReadErrors.Count) { Add-Finding 'INFO' (L 'Some data could not be read' 'Alcuni dati non sono stati letti') (($ReadErrors.Keys | ForEach-Object { "${_}: $($ReadErrors[$_])" }) -join '; ') (L 'An empty section or a zero does not mean everything is fine for these items.' 'Per queste voci una sezione vuota o uno zero non significano che vada tutto bene.') }
+$allFindings = @($Findings)  # Sort-Object in PowerShell 5.1 does not keep the order of equal items
 $sevOrder = @{ HIGH = 0; MEDIUM = 1; INFO = 2 }
-$Findings = @($Findings | Sort-Object { $sevOrder[$_.Sev] })
+$Findings = @($Findings | Sort-Object { $sevOrder[$_.Sev] }, { [array]::IndexOf($allFindings, $_) })
 
 $pcieWhea = @($WheaRows | Where-Object { $_.((L 'Source' 'Origine')) -eq 'PCI Express' })
 $Main = if ($nHard -gt $nBsod -and $nHard -ge 1) { L 'The PC turns off instantly WITHOUT a blue screen: the most likely cause is POWER or TEMPERATURE (power supply, overheating, wall socket/power strip, motherboard).' "Il PC si spegne di colpo SENZA schermata blu: la causa più probabile è ALIMENTAZIONE o TEMPERATURA (alimentatore, surriscaldamento, presa/ciabatta, scheda madre)." }
@@ -1062,7 +1129,7 @@ $Main = if ($nHard -gt $nBsod -and $nHard -ge 1) { L 'The PC turns off instantly
   elseif ($BsodRows.Count) { (L 'A single blue screen, category: {0}. One isolated BSOD is not necessarily a recurring problem.' 'Una sola schermata blu, categoria: {0}. Una BSOD isolata non indica per forza un problema ricorrente.') -f $CatName[$BsodRows[0].Category] }
   elseif ($nBtn) { L 'PC freezes resolved by holding the power button: likely graphics driver, unstable RAM or overheating.' 'Blocchi del PC risolti tenendo premuto il tasto di accensione: probabili driver video, RAM instabile o surriscaldamento.' }
   elseif ($EventReadErrors['System']) { L 'The System event log could not be read: this report cannot tell whether there were crashes or shutdowns.' 'Il registro eventi Sistema non è stato letto: questo report non può dire se ci sono stati crash o spegnimenti.' }
-  elseif ($CatCount.gpu) { L 'No crashes, but graphics driver problems: see the graphics findings.' 'Nessun crash, ma problemi del driver video: vedi i risultati sulla grafica.' }
+  elseif ($CatCount.gpu -and -not $Kp41Rows.Count) { L 'No crashes, but graphics driver problems: see the graphics findings.' 'Nessun crash, ma problemi del driver video: vedi i risultati sulla grafica.' }
   else { L 'No obvious cause in the logs: see the findings below.' 'Nessuna causa evidente nei registri: vedi i risultati qui sotto.' }
 
 # ---------------------------------------------------------------- HTML report
@@ -1262,7 +1329,7 @@ $txtPath = Join-Path $OutDir 'REPORT.txt'
 
 # JSON for the PC-control dashboard (stable English keys, text in the chosen language)
 $zip = if ($NoZip) { $null } else { "$OutDir.zip" }
-function RowsOut($rows) { @($rows | ForEach-Object { $o = [ordered]@{}; foreach ($p in $_.PSObject.Properties) { $o[$p.Name] = Iso $p.Value }; $o }) }
+function RowsOut($rows) { @($rows | Where-Object { $_ } | ForEach-Object { $o = [ordered]@{}; foreach ($p in $_.PSObject.Properties) { $o[$p.Name] = Iso $p.Value }; $o }) }
 $jsonPath = Join-Path $OutDir 'report.json'
 if ($Json) {
   $out = [ordered]@{
@@ -1272,8 +1339,9 @@ if ($Json) {
     cats = [ordered]@{}; findings = @(); events = @()
     labels = [ordered]@{ HIGH = $SevLabel.HIGH; MEDIUM = $SevLabel.MEDIUM; INFO = 'INFO' }
     kpis = @($kpis | ForEach-Object { [ordered]@{ cat = $_[0]; count = [int]$_[1]; label = $_[2]; color = $Cats[$_[0]][1] } })
-    gpuLinks = (RowsOut $GpuLinks); whea = (RowsOut $WheaRows); system = $SysInfo; config = $ConfRows; tests = $Tests
-    disks = (RowsOut $DiskRows); dumpFiles = (RowsOut $DumpRows); windbg = (RowsOut $Analyses)
+    # @() again: PowerShell unrolls what a function returns, and a single row would become an object
+    gpuLinks = @(RowsOut $GpuLinks); whea = @(RowsOut $WheaRows); system = $SysInfo; config = $ConfRows; tests = $Tests
+    disks = @(RowsOut $DiskRows); dumpFiles = @(RowsOut $DumpRows); windbg = @(RowsOut $Analyses)
     paths = [ordered]@{ dir = $FinalDir; html = (Join-Path $FinalDir 'REPORT.html'); txt = (Join-Path $FinalDir 'REPORT.txt'); zip = $(if ($zip) { "$FinalDir.zip" }) }
   }
   foreach ($k in $Cats.Keys) { $out.cats[$k] = [ordered]@{ label = $Cats[$k][0]; color = $Cats[$k][1]; count = $CatCount[$k] } }
@@ -1310,6 +1378,7 @@ Write-Host "  Report:  $htmlPath"
 if ($zip) { Write-Host "  $(L 'Send this file' 'File da inviare'): $zip" -ForegroundColor Green }
 Set-Status 'done' (L 'Completed' 'Completato') @{ html = $htmlPath; json = $(if ($Json) { $jsonPath } else { '' }); zip = $zip; dir = $OutDir; findings = $Findings.Count }
 if ($WorkDir) { Remove-Item -LiteralPath $WorkDir -Recurse -Force -ErrorAction SilentlyContinue }
+if ($Full) { [void][ChildJob]::Release() }
 if ($Interactive -and -not $NoOpen) {
   # through File Explorer: the browser must not start with administrator rights
   Start-Process "$WinRoot\explorer.exe" "`"$htmlPath`""

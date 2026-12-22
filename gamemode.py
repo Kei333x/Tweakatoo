@@ -14,7 +14,7 @@ import time
 import psutil
 
 import journal
-from winsafe import CREATE_NO_WINDOW, as_user, start_app, system_exe
+from winsafe import CREATE_NO_WINDOW, start_app, system_exe
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "data")
@@ -29,6 +29,7 @@ PROTECTED = {"explorer.exe", "dwm.exe", "csrss.exe", "winlogon.exe", "services.e
              "openrgb.exe", "steam.exe", "steamwebhelper.exe", "epicgameslauncher.exe", "riotclientservices.exe", "vgc.exe",
              "battle.net.exe", "galaxyclient.exe", "eadesktop.exe", "ubisoftconnect.exe", "discord.exe"}
 _APP = re.compile(r"[^\\/:*?\"<>|\x00-\x1f]{1,200}\.exe", re.I)
+_settings_lock = threading.Lock()
 DEFAULTS = {"apps": [], "wsl": True, "docker": True, "force": False}
 
 
@@ -41,10 +42,7 @@ def _read(path, default):
 
 
 def _write(path, data):
-    with as_user():
-        os.makedirs(DATA, exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=1)
+    journal.write_json(path, data)
 
 
 def _valid(s):
@@ -61,19 +59,36 @@ def settings():
 
 
 def save_settings(new):
-    all_s = _read(SETTINGS, {})
-    if not isinstance(all_s, dict):
-        all_s = {}
-    cur = settings()
-    cur.update({k: new[k] for k in ("apps", "wsl", "docker", "force") if k in new})
-    cur = _valid(cur)
-    all_s["gamemode"] = cur
-    _write(SETTINGS, all_s)
-    return cur
+    with _settings_lock:
+        all_s = _read(SETTINGS, {})
+        if not isinstance(all_s, dict):
+            all_s = {}
+        cur = settings()
+        cur.update({k: new[k] for k in ("apps", "wsl", "docker", "force") if k in new})
+        cur = _valid(cur)
+        all_s["gamemode"] = cur
+        _write(SETTINGS, all_s)
+        return cur
 
 
 def state():
-    return _read(STATE, {"active": False})
+    s = _read(STATE, {})
+    if not isinstance(s, dict) or not s.get("active"):
+        return {"active": False}
+    closed = s.get("closed") if isinstance(s.get("closed"), list) else []
+    return {**s, "closed": [c for c in closed if isinstance(c, dict) and isinstance(c.get("name"), str)]}
+
+
+def _state_problem():
+    """The list of closed apps must never be replaced because the file could not be read for a moment."""
+    try:
+        with open(STATE, encoding="utf-8") as f:
+            f.read(1)
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        return {"ok": False, "msg": f"Nothing was changed: the state of game mode cannot be read ({e})."}
+    return None
 
 
 def candidates(processes):
@@ -104,61 +119,86 @@ def _main_exe(procs):
     return next((p.info["exe"] for p in procs if p.info["exe"]), None)
 
 
+def _run(args, timeout):
+    try:
+        return subprocess.run(args, capture_output=True, timeout=timeout, creationflags=CREATE_NO_WINDOW)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
 def _close(name, force):
-    procs = _procs(name)
-    if not procs:
-        return None, "not running"
-    exe = _main_exe(procs)
-    subprocess.run([system_exe("taskkill.exe"), "/IM", name], capture_output=True, creationflags=CREATE_NO_WINDOW)
+    _run([system_exe("taskkill.exe"), "/IM", name], 15)
     for _ in range(16):
         time.sleep(0.5)
         if not _procs(name):
-            return exe, "closed"
+            return "closed"
     if force:
-        subprocess.run([system_exe("taskkill.exe"), "/F", "/T", "/IM", name], capture_output=True, creationflags=CREATE_NO_WINDOW)
+        _run([system_exe("taskkill.exe"), "/F", "/T", "/IM", name], 15)
         time.sleep(1)
-        return exe, "closed (forced)" if not _procs(name) else "will not close"
-    return exe, "did not respond to the close request"
+        return "closed (forced)" if not _procs(name) else "will not close"
+    return "did not respond to the close request"
 
 
 def _wsl_running():
-    try:
-        r = subprocess.run([system_exe("wsl.exe"), "--list", "--running", "--quiet"], capture_output=True, timeout=15, creationflags=CREATE_NO_WINDOW)
-        return bool(r.stdout.decode("utf-16-le", errors="ignore").strip("\x00\r\n﻿ "))
-    except Exception:
+    """With nothing running, wsl.exe can answer with a sentence: only a line that can be the name of a distribution counts."""
+    r = _run([system_exe("wsl.exe"), "--list", "--running", "--quiet"], 15)
+    if r is None or r.returncode != 0:
         return False
+    text = r.stdout.decode("utf-16-le" if b"\0" in r.stdout else "utf-8", errors="ignore")
+    return any(re.fullmatch(r"[\w.-]+", line.strip("\0\ufeff \t")) for line in text.splitlines())
 
 
 _lock = threading.Lock()
 
 
-def activate():
+def activate(expected=None):
+    """expected: the settings that were confirmed. If the file has changed since then, nothing is closed."""
     with _lock:
+        problem = _state_problem()
+        if problem:
+            return problem
         if state().get("active"):
             return {"ok": False, "msg": "Game mode is already on."}
         s = settings()
+        if expected is not None and s != expected:
+            return {"ok": False, "msg": "Nothing was changed: the settings changed while they were being confirmed. Try again."}
         mem_before = psutil.virtual_memory().available
-        closed, report = [], []
+        report = []
+        st = {"active": True, "ts": time.time(), "closed": [], "docker": None, "wsl": False, "freed": 0, "report": report}
+        # Each app is written down before it is closed: if anything stops here, "Turn off" still knows what to reopen
+        try:
+            _write(STATE, st)
+        except OSError as e:
+            return {"ok": False, "msg": f"Nothing was changed: the state of game mode cannot be saved ({e})."}
         for name in s["apps"]:
-            exe, res = _close(name, s["force"])
-            report.append(f"{name}: {res}")
-            if exe and res.startswith("closed"):
-                closed.append({"name": name, "exe": exe})
-        docker_exe = None
+            procs = _procs(name)
+            if not procs:
+                report.append(f"{name}: not running")
+                continue
+            exe = _main_exe(procs)
+            if exe:
+                st["closed"].append({"name": name, "exe": exe})
+                _write(STATE, st)
+            res = _close(name, s["force"])
+            report.append(f"{name}: {res}" + ("" if exe or not res.startswith("closed") else ", to be reopened by hand"))
+            if exe and not res.startswith("closed"):
+                st["closed"].pop()
+            _write(STATE, st)
         if s["docker"]:
             dp = _procs("Docker Desktop.exe")
             if dp:
-                docker_exe = _main_exe(dp)
-                _close("Docker Desktop.exe", True)
-                report.append("Docker Desktop: closed")
-        wsl = False
+                st["docker"] = _main_exe(dp)
+                _write(STATE, st)
+                res = _close("Docker Desktop.exe", True)
+                report.append(f"Docker Desktop: {res}")
+                if not res.startswith("closed"):
+                    st["docker"] = None
         if s["wsl"] and _wsl_running():
-            subprocess.run([system_exe("wsl.exe"), "--shutdown"], capture_output=True, timeout=60, creationflags=CREATE_NO_WINDOW)
-            wsl = True
-            report.append("WSL: shut down")
+            r = _run([system_exe("wsl.exe"), "--shutdown"], 60)
+            st["wsl"] = r is not None and r.returncode == 0
+            report.append("WSL: shut down" if st["wsl"] else "WSL: did not shut down")
         time.sleep(2)
-        freed = max(0, psutil.virtual_memory().available - mem_before)
-        st = {"active": True, "ts": time.time(), "closed": closed, "docker": docker_exe, "wsl": wsl, "freed": freed, "report": report}
+        freed = st["freed"] = max(0, psutil.virtual_memory().available - mem_before)
         _write(STATE, st)
         journal.add("gamemode", "Game mode enabled", f"RAM freed {freed / 2**30:.1f} GB · " + "; ".join(report))
         return {"ok": True, "msg": f"RAM freed: {freed / 2**30:.1f} GB", "report": report, "freed": freed}
@@ -172,20 +212,25 @@ def _reopenable(exe, name):
 
 def deactivate():
     with _lock:
+        problem = _state_problem()
+        if problem:
+            return problem
         st = state()
         if not st.get("active"):
             return {"ok": False, "msg": "Game mode is not on."}
-        reopened = []
-        for c in st.get("closed", []):
-            if _reopenable(c.get("exe"), c.get("name")) and not _procs(c["name"]):
-                try:
-                    start_app(c["exe"])
-                    reopened.append(c["name"])
-                except OSError:
-                    pass
-        if _reopenable(st.get("docker"), "Docker Desktop.exe"):
-            start_app(st["docker"])
-            reopened.append("Docker Desktop")
+        reopened, failed = [], []
+        docker = [{"name": "Docker Desktop.exe", "exe": st["docker"]}] if st.get("docker") else []
+        for c in st["closed"] + docker:
+            if _procs(c["name"]):
+                continue
+            try:
+                if not _reopenable(c.get("exe"), c["name"]):
+                    raise OSError
+                start_app(c["exe"])
+                reopened.append(c["name"].replace("Docker Desktop.exe", "Docker Desktop"))
+            except OSError:
+                failed.append(c["name"])
+        lost = " · Not reopened, start them by hand: " + ", ".join(failed) if failed else ""
         _write(STATE, {"active": False, "last": st.get("ts")})
-        journal.add("gamemode", "Game mode disabled", "Reopened: " + (", ".join(reopened) or "none"))
-        return {"ok": True, "msg": "Reopened: " + (", ".join(reopened) or "no programs"), "reopened": reopened}
+        journal.add("gamemode", "Game mode disabled", "Reopened: " + (", ".join(reopened) or "none") + lost)
+        return {"ok": True, "msg": "Reopened: " + (", ".join(reopened) or "no programs") + lost, "reopened": reopened}

@@ -7,8 +7,10 @@ Groups: Power, Startup, System, Network, Privacy, Security, Drivers and BIOS.
 import hashlib
 import json
 import os
+import re
 import threading
 import time
+from urllib.parse import quote_plus
 
 import runner
 
@@ -18,6 +20,8 @@ GUID_ULTIMATE_PREFIX = "e9a42b02"  # the original "Ultimate Performance" plan; c
 USB_SUB, USB_SET = "2a737441-1930-4402-8d77-b2bebba308a3", "48e6b7a6-50f5-4782-a5d4-53bb8f07e226"
 WIFI_SUB, WIFI_SET = "19cbb8fa-5279-450e-9fac-8a3d5fedd0c1", "12bbebe6-58d6-4636-95bb-3217ef867c1a"
 
+RETRY_PAUSE = 60  # seconds before a failed collection may be started again by itself
+UNREAD = "could not be read"
 GROUPS = ["Power", "Startup", "System", "Network", "Privacy", "Security", "Drivers and BIOS"]
 
 # ---------------------------------------------------------------- data collection (PowerShell, read-only)
@@ -34,13 +38,30 @@ function ExeOf($cmd) {
   $c = [Environment]::ExpandEnvironmentVariables("$cmd").Trim()
   if ($c -match '^"([^"]+)"') { return $matches[1] }
   if ($c -match '^(.+?\.(exe|cmd|bat|com))(\s|$)') { return $matches[1] }
+  try { if ([IO.Path]::IsPathRooted($c)) {  # unquoted path without extension: may contain spaces
+    $p = ''
+    foreach ($part in $c -split ' ') {
+      $p = $(if ($p) { "$p $part" } else { $part })
+      if (Test-Path -LiteralPath "$p.exe" -PathType Leaf) { return "$p.exe" }
+      if (Test-Path -LiteralPath $p -PathType Leaf) { return $p }
+    }
+  } } catch {}
   ($c -split '\s+')[0]
+}
+# $null = cannot tell (a bare name that is not found here may still be found by Windows)
+function ExeState($exe) {
+  if (-not $exe) { return $null }
+  try {
+    if ([IO.Path]::IsPathRooted($exe)) { return [bool](Test-Path -LiteralPath $exe) }
+    if (Get-Command -Name $exe -CommandType Application -ErrorAction SilentlyContinue) { return $true }
+  } catch {}
+  $null
 }
 $R = [ordered]@{}
 $os = Get-CimInstance Win32_OperatingSystem
 $cs = Get-CimInstance Win32_ComputerSystem
 $R.ramGB = [math]::Round($cs.TotalPhysicalMemory / 1GB)
-$R.battery = [bool](Get-CimInstance Win32_Battery)
+try { $R.battery = [bool](Get-CimInstance Win32_Battery -ErrorAction Stop) } catch { $R.battery = $null }
 $R.uptimeDays = [math]::Round(((Get-Date) - $os.LastBootUpTime).TotalDays, 1)
 $R.build = "$($os.BuildNumber).$(RegV 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' 'UBR')"
 $R.osCaption = $os.Caption
@@ -66,12 +87,14 @@ $scopes = @(
 )
 foreach ($sc in $scopes) {
   $run = @{}; $apr = @{}
-  $k = Get-Item -LiteralPath $sc.run; if ($k) { foreach ($n in $k.GetValueNames()) { if ($n) { $run[$n] = "$($k.GetValue($n))" } } }
+  $k = Get-Item -LiteralPath $sc.run
+  if (-not $k -and (Test-Path -LiteralPath $sc.run)) { continue }  # unreadable: every entry would look orphaned
+  if ($k) { foreach ($n in $k.GetValueNames()) { if ($n) { $run[$n] = "$($k.GetValue($n))" } } }
   $k = Get-Item -LiteralPath $sc.ap; if ($k) { foreach ($n in $k.GetValueNames()) { if ($n) { $b = $k.GetValue($n); if ($b -is [byte[]]) { $apr[$n] = ($b | ForEach-Object { $_.ToString('x2') }) -join '' } } } }
   foreach ($n in (@($run.Keys) + @($apr.Keys) | Select-Object -Unique)) {
     $cmd = $run[$n]; $exe = if ($cmd) { ExeOf $cmd } else { '' }
     $hex = $apr[$n]
-    $st += [ordered]@{ scope = $sc.s; name = $n; command = $cmd; exe = $exe; exeExists = [bool]($exe -and (Test-Path -LiteralPath $exe)); approved = $hex; enabled = (-not $hex -or ([Convert]::ToInt32($hex.Substring(0, 2), 16) % 2 -eq 0)); folder = $false }
+    $st += [ordered]@{ scope = $sc.s; name = $n; command = $cmd; exe = $exe; exeExists = (ExeState $exe); approved = $hex; enabled = (-not $hex -or ([Convert]::ToInt32($hex.Substring(0, 2), 16) % 2 -eq 0)); folder = $false }
   }
 }
 $sh = New-Object -ComObject WScript.Shell
@@ -80,7 +103,7 @@ foreach ($f in @(@{ s = 'HKCU'; d = [Environment]::GetFolderPath('Startup'); ap 
   foreach ($it in @(Get-ChildItem -LiteralPath $f.d -File | Where-Object { $_.Name -ne 'desktop.ini' })) {
     $tgt = $it.FullName; if ($it.Extension -eq '.lnk') { try { $tgt = $sh.CreateShortcut($it.FullName).TargetPath } catch {} }
     $b = if ($k) { $k.GetValue($it.Name) } else { $null }; $hex = if ($b -is [byte[]]) { ($b | ForEach-Object { $_.ToString('x2') }) -join '' } else { $null }
-    $st += [ordered]@{ scope = $f.s; name = $it.Name; command = $tgt; exe = $tgt; exeExists = [bool]($tgt -and (Test-Path -LiteralPath $tgt)); approved = $hex; enabled = (-not $hex -or ([Convert]::ToInt32($hex.Substring(0, 2), 16) % 2 -eq 0)); folder = $true }
+    $st += [ordered]@{ scope = $f.s; name = $it.Name; command = $tgt; exe = $tgt; exeExists = (ExeState $tgt); approved = $hex; enabled = (-not $hex -or ([Convert]::ToInt32($hex.Substring(0, 2), 16) % 2 -eq 0)); folder = $true }
   }
 }
 $sig = @{}
@@ -94,7 +117,7 @@ $R.pendingReboot = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\C
 # --- system
 $R.services = @{}
 foreach ($n in 'SysMain', 'WSearch', 'DiagTrack', 'wuauserv') { $s = Get-CimInstance Win32_Service -Filter "Name='$n'"; if ($s) { $R.services[$n] = @{ start = $s.StartMode; delayed = [bool]$s.DelayedAutoStart; state = $s.State } } }
-$R.pagefile = @(Get-CimInstance Win32_PageFileUsage | ForEach-Object { $_.Name })
+try { $R.pagefile = @(Get-CimInstance Win32_PageFileUsage -ErrorAction Stop | ForEach-Object { $_.Name }) } catch { $R.pagefile = $null }
 $R.autoPagefile = $cs.AutomaticManagedPagefile
 $R.crashDump = RegV 'HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl' 'CrashDumpEnabled'
 $v = Get-Volume -DriveLetter $env:SystemDrive[0]
@@ -111,8 +134,11 @@ $cls = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08
 $classKeys = @(Get-ChildItem -LiteralPath $cls | ForEach-Object { $p = Get-ItemProperty -LiteralPath $_.PSPath; [pscustomobject]@{ Key = $_.PSChildName; Guid = "$($p.NetCfgInstanceId)"; PnpCap = $p.PnPCapabilities } })
 $msp = @(Get-CimInstance -Namespace root\wmi -ClassName MSPower_DeviceEnable)
 $doh = @(Get-DnsClientDohServerAddress | ForEach-Object { $_.ServerAddress })
-foreach ($a in @(Get-NetAdapter -Physical | Where-Object Status -eq 'Up')) {
-  $props = @(Get-NetAdapterAdvancedProperty -Name $a.Name -AllProperties | Where-Object { $_.RegistryKeyword -in '*EEE', 'EEE', 'AdvancedEEE', 'EnableGreenEthernet', 'GreenEthernet', 'PowerSavingMode', 'ULPMode' } | ForEach-Object { @{ kw = $_.RegistryKeyword; value = "$($_.RegistryValue)"; display = "$($_.DisplayValue)"; name = $(if ($_.DisplayName) { $_.DisplayName } else { $_.RegistryKeyword }) } })
+$adapters = $null
+try { $adapters = @(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Status -eq 'Up') } catch {}
+foreach ($a in $adapters) {
+  $props = $null
+  try { $props = @(Get-NetAdapterAdvancedProperty -Name $a.Name -AllProperties -ErrorAction Stop | Where-Object { $_.RegistryKeyword -in '*EEE', 'EEE', 'AdvancedEEE', 'EnableGreenEthernet', 'GreenEthernet', 'PowerSavingMode', 'ULPMode' } | ForEach-Object { @{ kw = $_.RegistryKeyword; value = "$($_.RegistryValue)"; display = "$($_.DisplayValue)"; name = $(if ($_.DisplayName) { $_.DisplayName } else { $_.RegistryKeyword }) } }) } catch {}
   $ck = $classKeys | Where-Object { $_.Guid -eq "$($a.InterfaceGuid)" } | Select-Object -First 1
   $pm = $msp | Where-Object { $_.InstanceName -like "$($a.PnPDeviceID)*" } | Select-Object -First 1
   $dns = @((Get-DnsClientServerAddress -InterfaceIndex $a.ifIndex -AddressFamily IPv4).ServerAddresses)
@@ -120,7 +146,7 @@ foreach ($a in @(Get-NetAdapter -Physical | Where-Object Status -eq 'Up')) {
   foreach ($ip in $dns) { $dohFlags[$ip] = RegV "HKLM:\SYSTEM\CurrentControlSet\Services\Dnscache\InterfaceSpecificParameters\$($a.InterfaceGuid)\DohInterfaceSettings\Doh\$ip" 'DohFlags' }
   $nics += [ordered]@{ name = $a.Name; desc = $a.InterfaceDescription; speed = "$($a.LinkSpeed)"; bps = $a.ReceiveLinkSpeed; guid = "$($a.InterfaceGuid)"; pnp = $a.PnPDeviceID; media = "$($a.MediaType)"; wifi = ($a.PhysicalMediaType -match '802\.11' -or $a.InterfaceDescription -match 'Wi-?Fi|Wireless|WLAN|802\.11'); props = $props; classKey = $(if ($ck) { $ck.Key }); pnpCap = $(if ($ck) { $ck.PnpCap }); allowOff = $(if ($pm) { [bool]$pm.Enable } else { $null }); dns = $dns; doh = $dohFlags; dohKnown = @($dns | Where-Object { $_ -in $doh }) }
 }
-$R.nics = $nics
+if ($null -ne $adapters) { $R.nics = $nics } else { $R.nics = $null }
 
 # --- privacy
 $priv = [ordered]@{}
@@ -147,14 +173,17 @@ $sec.firewall = @(Get-NetFirewallProfile | ForEach-Object { @{ name = "$($_.Name
 $sec.secureBoot = RegV 'HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\State' 'UEFISecureBootEnabled'
 $dg = Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard -ClassName Win32_DeviceGuard
 $sec.vbs = $(if ($dg) { [int]$dg.VirtualizationBasedSecurityStatus }); $sec.hvci = $(if ($dg) { @($dg.SecurityServicesRunning) -contains 2 })
-$tpm = Get-PnpDevice -Class SecurityDevices -PresentOnly | Where-Object FriendlyName -match 'Trusted Platform|TPM' | Select-Object -First 1
+$secDevs = $null
+try { $secDevs = @(Get-PnpDevice -PresentOnly -ErrorAction Stop | Where-Object { $_.Class -eq 'SecurityDevices' }) } catch {}
+$sec.tpmRead = $null -ne $secDevs
+$tpm = $secDevs | Where-Object FriendlyName -match 'Trusted Platform|TPM' | Select-Object -First 1
 $sec.tpm = $(if ($tpm) { @{ name = $tpm.FriendlyName; ok = ($tpm.Status -eq 'OK') } })
 $sec.uac = RegV 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' 'EnableLUA'
 $sec.rdpDeny = RegV 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' 'fDenyTSConnections'
 $sec.smb1Server = RegV 'HKLM:\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters' 'SMB1'
 $sec.smb1Client = RegV 'HKLM:\SYSTEM\CurrentControlSet\Services\mrxsmb10' 'Start'
 $keys = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
-$remote = 'AnyDesk|TeamViewer|RustDesk|Parsec|Splashtop|UltraViewer|Chrome Remote Desktop|RealVNC|TightVNC|UltraVNC|LogMeIn|Supremo|Radmin|ScreenConnect|ConnectWise|Zoho Assist|NoMachine|Ammyy|DWService|MeshAgent|Atera|NinjaRMM|NinjaOne|GoTo Resolve'
+$remote = '\b(?:AnyDesk|TeamViewer|RustDesk|Parsec|Splashtop|UltraViewer|Chrome Remote Desktop|RealVNC|TightVNC|UltraVNC|LogMeIn|Supremo|Radmin|ScreenConnect|ConnectWise|Zoho Assist|NoMachine|Ammyy|DWService|MeshAgent|Atera|NinjaRMM|NinjaOne|GoTo Resolve)'
 $sec.remoteApps = @(Get-ItemProperty $keys | Where-Object { $_.DisplayName -match $remote } | ForEach-Object { $_.DisplayName } | Select-Object -Unique)
 $sec.remoteServices = @(Get-CimInstance Win32_Service | Where-Object { "$($_.Name) $($_.DisplayName)" -match $remote } | ForEach-Object { @{ name = $_.DisplayName; start = $_.StartMode; state = $_.State } })
 $R.security = $sec
@@ -195,6 +224,11 @@ def _item(group, key, title, status, value, why, actions=None, links=None):
             "actions": actions or [], "links": links or []}
 
 
+def _unread(group, key, title, why="Windows did not return this setting, so nothing is claimed about it.", links=None):
+    """Neither fine nor a problem, and nothing to apply."""
+    return _item(group, key, title, "info", UNREAD, why, links=links)
+
+
 def _secs(v):
     if v is None:
         return "?"
@@ -205,11 +239,13 @@ def _secs(v):
 
 def _power_items(R):
     out, G = [], "Power"
-    laptop = R.get("battery")
+    laptop = R.get("battery") is not False  # unknown: only change the plugged-in values
     sch = R.get("scheme") or {}
     guid = (sch.get("guid") or "").lower()
     name = sch.get("name") or guid
-    if guid == GUID_BALANCED:
+    if not guid:
+        out.append(_unread(G, "plan", "Power plan"))
+    elif guid == GUID_BALANCED:
         out.append(_item(G, "plan", "Power plan", "ok", name,
                          "Balanced is the plan recommended by Microsoft and by Intel/AMD for modern CPUs: the CPU ramps up to full speed in a few milliseconds when needed and uses less power and runs cooler at idle."))
     else:
@@ -228,12 +264,12 @@ def _power_items(R):
     items = [{"sub": "SUB_SLEEP", "set": "STANDBYIDLE", "ac": 0, "dc": None if laptop else 0},
              {"sub": "SUB_SLEEP", "set": "HIBERNATEIDLE", "ac": 0, "dc": None if laptop else 0},
              {"sub": "SUB_SLEEP", "set": "HYBRIDSLEEP", "ac": 0, "dc": None if laptop else 0}]
-    out.append(_item(G, "sleep", "Automatic sleep", "ok" if s_ac == 0 else "info",
+    out.append(_unread(G, "sleep", "Automatic sleep") if s_ac is None else _item(G, "sleep", "Automatic sleep", "ok" if s_ac == 0 else "info",
                      ("never" if s_ac == 0 else f"after {_secs(s_ac)}") + " (plugged in)" + ("" if not laptop else f", {_secs(s_dc)} on battery"),
                      "A personal choice. If the PC has to stay on all the time (downloads, server, remote access), sleep should be turned off; otherwise it saves energy." + (" On a laptop it is only changed while plugged in." if laptop else ""),
                      [] if s_ac == 0 else [_act("power.settings", "Never go to sleep", {"items": items, "label": "sleep"}, recommended=False)]))
     d = pv("disk")
-    out.append(_item(G, "disk", "Turn off hard disks", "ok" if d == 0 else "info", "never" if d == 0 else f"after {_secs(d)}",
+    out.append(_unread(G, "disk", "Turn off hard disks") if d is None else _item(G, "disk", "Turn off hard disks", "ok" if d == 0 else "info", "never" if d == 0 else f"after {_secs(d)}",
                      "Spinning down mechanical disks when idle saves a few watts but causes waits of a few seconds on wake-up and, on HDDs used for storage, frequent spin-up cycles. It has no effect on SSDs.",
                      [] if d == 0 else [_act("power.settings", "Never turn off the disks", {"items": [{"sub": "SUB_DISK", "set": "DISKIDLE", "ac": 0, "dc": None if laptop else 0}], "label": "disks"}, recommended=not laptop)]))
     u = pv("usb")
@@ -261,19 +297,27 @@ def _power_items(R):
 
 def _startup_items(R):
     out, G = [], "Startup"
-    st = R.get("startup") or []
+    st = R.get("startup")
+    if st is None:
+        out.append(_unread(G, "count", "Startup programs", links=[{"label": "Open Windows startup settings", "uri": "ms-settings:startupapps"}]))
+        st, read = [], False
+    else:
+        read = True
     enabled = [s for s in st if s.get("enabled") and (s.get("command") or s.get("folder"))]
     orphans = [s for s in st if not s.get("command") and not s.get("folder")]
-    broken = [s for s in st if s.get("command") and not s.get("exeExists") and s.get("enabled")]
+    broken = [s for s in st if s.get("command") and s.get("exeExists") is False and s.get("enabled")]
     unsigned = [s for s in st if s.get("enabled") and s.get("signature") in ("NotSigned", "HashMismatch", "NotTrusted")]
-    out.append(_item(G, "count", "Startup programs", "ok" if len(enabled) <= 8 else "info", f"{len(enabled)} enabled of {len(st) - len(orphans)}",
-                     "Every startup program makes the PC slower to start and stays in memory. Turn off the ones you do not need right away (you can always open them by hand): the full list, with a switch, is below.",
-                     links=[{"label": "Open Windows startup settings", "uri": "ms-settings:startupapps"}]))
+    if read:
+        out.append(_item(G, "count", "Startup programs", "ok" if len(enabled) <= 8 else "info", f"{len(enabled)} enabled of {len(st) - len(orphans)}",
+                         "Every startup program makes the PC slower to start and stays in memory. Turn off the ones you do not need right away (you can always open them by hand): the full list, with a switch, is below.",
+                         links=[{"label": "Open Windows startup settings", "uri": "ms-settings:startupapps"}]))
     if orphans:
+        # actions.py refuses wildcard characters, and one such name would block the removal of all the others
+        removable = [o for o in orphans if not re.search(r"[*?\[\]`\x00-\x1f]", o["name"])]
         out.append(_item(G, "orphans", "Orphaned entries", "info", f"{len(orphans)}: " + ", ".join(o["name"] for o in orphans[:6]),
                          "Uninstalled programs that left their entry in the Task Manager startup list. They do nothing but add clutter.",
-                         [_act("startup.orphans", "Remove the orphaned entries", {"items": [{"scope": o["scope"], "name": o["name"], "folder": False} for o in orphans]},
-                               admin=any(o["scope"] != "HKCU" for o in orphans))]))
+                         [_act("startup.orphans", "Remove the orphaned entries", {"items": [{"scope": o["scope"], "name": o["name"], "folder": False} for o in removable]},
+                               admin=any(o["scope"] != "HKCU" for o in removable))] if removable else []))
     if broken:
         out.append(_item(G, "broken", "Startup entries for missing programs", "warn", ", ".join(b["name"] for b in broken[:6]),
                          "These entries launch a file that no longer exists: Windows tries to run them at every sign-in, for nothing.",
@@ -297,30 +341,40 @@ def _system_items(R):
     out, G = [], "System"
     sv = R.get("services") or {}
     sm = sv.get("SysMain")
-    if sm:
+    if not (sm and sm.get("start")):
+        out.append(_unread(G, "sysmain", "SysMain (app preloading)"))
+    else:
         off = sm["start"] == "Disabled"
         out.append(_item(G, "sysmain", "SysMain (app preloading)", "warn" if off else "ok", "disabled" if off else sm["start"],
                          "Preloads the programs you use often into memory so they open faster. Turning it off was advice from the days of mechanical disks: with an SSD and plenty of RAM it is better to keep it on.",
                          [_act("svc.start", "Turn SysMain back on", {"name": "SysMain", "start": "auto"}, admin=True)] if off else []))
     ws = sv.get("WSearch")
-    if ws:
+    if not (ws and ws.get("start")):
+        out.append(_unread(G, "wsearch", "Windows Search (indexing)"))
+    else:
         off = ws["start"] == "Disabled"
         out.append(_item(G, "wsearch", "Windows Search (indexing)", "info" if off else "ok", "disabled" if off else ("automatic (delayed start)" if ws.get("delayed") else ws["start"]),
                          "Makes searches in the Start menu, File Explorer and Outlook instant. With a delayed start it does not slow down startup. You can limit it to user folders in Settings > Privacy & security > Searching Windows.",
                          [_act("svc.start", "Turn Windows Search back on (delayed start)", {"name": "WSearch", "start": "delayed-auto"}, admin=True, recommended=False)] if off else []))
-    if not R.get("pagefile"):
+    if R.get("pagefile") is None:
+        out.append(_unread(G, "pagefile", "Paging file"))
+    elif not R["pagefile"]:
         out.append(_item(G, "pagefile", "Paging file", "bad", "none",
                          "Without a paging file some programs fail when memory fills up and Windows cannot save blue screen dumps. It does not improve performance even with plenty of RAM.",
                          links=[{"label": "Open Advanced system settings", "uri": "SystemPropertiesAdvanced.exe"}]))
     else:
         out.append(_item(G, "pagefile", "Paging file", "ok", ", ".join(R["pagefile"]) + (" (system managed)" if R.get("autoPagefile") else ""), "Present."))
     cd = R.get("crashDump")
-    if cd == 0:
+    if cd is None:
+        out.append(_unread(G, "dump", "Blue screen dumps"))
+    elif cd == 0:
         out.append(_item(G, "dump", "Blue screen dumps", "warn", "turned off",
                          "Windows does not save information about blue screens: Crash Analyzer will not be able to tell you which driver causes them.",
                          [_act("reg.set", "Turn on automatic dumps", {"label": "automatic dump", "items": [{"path": r"HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl", "name": "CrashDumpEnabled", "type": "DWord", "value": 7}]}, admin=True)]))
     sd = R.get("sysDisk") or {}
-    if sd.get("size"):
+    if not sd.get("size") or sd.get("free") is None:
+        out.append(_unread(G, "space", "Space on the system drive"))
+    else:
         pct = 100 * (1 - sd["free"] / sd["size"])
         out.append(_item(G, "space", "Space on the system drive", "bad" if pct >= 95 else "warn" if pct >= 85 else "ok",
                          f"{sd['free'] / 2**30:.0f} GB free ({pct:.0f}% used)",
@@ -350,6 +404,8 @@ def _system_items(R):
 
 def _network_items(R):
     out, G = [], "Network"
+    if R.get("nics") is None:
+        out.append(_unread(G, "nics", "Network adapters"))
     for n in R.get("nics") or []:
         title = f"{n['name']} · {n['desc']}"
         if "2.5G" in n["desc"].upper().replace(" ", "") or "2,5G" in n["desc"]:
@@ -360,7 +416,9 @@ def _network_items(R):
         off_allowed = n.get("allowOff")
         pnpcap = n.get("pnpCap")
         needs = bool(active) or (off_allowed and pnpcap != 24)
-        if not n.get("wifi"):
+        if not n.get("wifi") and n.get("props") is None and not needs:
+            out.append(_unread(G, f"nicpower-{n['guid']}", f"{n['name']}: power saving"))
+        elif not n.get("wifi"):
             out.append(_item(G, f"nicpower-{n['guid']}", f"{n['name']}: power saving", "info" if needs else "ok",
                              (", ".join(p["name"] for p in active) + ("; Windows can turn it off" if off_allowed and pnpcap != 24 else "")) if needs else "off",
                              "Features such as Green Ethernet and Energy Efficient Ethernet lower the adapter's power use at idle, but they can cause micro-dropouts and variable latency. On a desktop the saving is a few tenths of a watt.",
@@ -383,7 +441,9 @@ def _network_items(R):
 
 def _privacy_items(R):
     out, G = [], "Privacy"
-    p = R.get("privacy") or {}
+    p = R.get("privacy")
+    if not p:
+        return [_unread(G, "telemetry", "Diagnostic data sent to Microsoft"), _unread(G, "user", "Windows ads and suggestions")]
     tel = p.get("telemetryPolicy") if p.get("telemetryPolicy") is not None else p.get("telemetry")
     out.append(_item(G, "telemetry", "Diagnostic data sent to Microsoft", "ok" if tel is not None and tel <= 1 else "info",
                      {0: "minimum (security)", 1: "required", 3: "optional"}.get(tel, "default setting (optional)"),
@@ -418,35 +478,47 @@ def _privacy_items(R):
 def _security_items(R):
     out, G = [], "Security"
     s = R.get("security") or {}
-    d = s.get("defender")
-    others = [a["name"] for a in s.get("av") or [] if "defender" not in (a.get("name") or "").lower()]
-    if others:
-        out.append(_item(G, "av", "Antivirus", "ok", ", ".join(others), "A third-party antivirus is registered in Windows Security: Defender steps aside automatically."))
-    elif d:
-        if d.get("rt"):
-            out.append(_item(G, "av", "Microsoft Defender", "ok", f"on · definitions {d.get('sigAge', 0)} days old" + (" · tamper protection on" if d.get("tamper") else ""), "Real-time protection is on."))
-        else:
-            out.append(_item(G, "av", "Microsoft Defender", "bad", "real-time protection is OFF" + (" (with tamper protection on, Windows turns it back on by itself)" if d.get("tamper") else ""),
-                             "Without real-time protection nothing checks downloaded files, attachments or USB drives. If this was a deliberate choice, at least run manual scans regularly.",
-                             [_act("defender.rt", "Turn real-time protection back on", admin=True, recommended=False)],
-                             links=[{"label": "Open Windows Security", "uri": "windowsdefender:"}]))
-        if d.get("sigAge") and d["sigAge"] > 7:
-            out.append(_item(G, "sig", "Antivirus definitions", "warn", f"{d['sigAge']} days old", "The definitions have not been updated for more than a week.",
-                             links=[{"label": "Open Windows Update", "uri": "ms-settings:windowsupdate"}]))
+    d = s.get("defender") or {}
+    # Security Center state: bits 12-15 are 1 when the product is on (0 off, 2 snoozed, 3 expired)
+    others = [(a.get("name"), None if not isinstance(a.get("state"), int) else (a["state"] >> 12) & 0xF == 1)
+              for a in s.get("av") or [] if a.get("name") and "defender" not in a["name"].lower()]
+    on = [name for name, state in others if state]
+    security_link = [{"label": "Open Windows Security", "uri": "windowsdefender:"}]
+    if on:
+        out.append(_item(G, "av", "Antivirus", "ok", ", ".join(on), "A third-party antivirus is on according to Windows Security: Defender steps aside automatically."))
+    elif d.get("rt"):
+        age = d.get("sigAge")
+        out.append(_item(G, "av", "Microsoft Defender", "ok", "on" + (f" · definitions {age} days old" if age is not None else "") + (" · tamper protection on" if d.get("tamper") else ""), "Real-time protection is on."))
+    elif any(state is None for _, state in others):
+        out.append(_unread(G, "av", "Antivirus", "Windows did not say whether the installed antivirus is on. Check in Windows Security.", links=security_link))
+    elif others:
+        out.append(_item(G, "av", "Antivirus", "bad", ", ".join(name for name, _ in others) + " · turned off or expired",
+                         "No antivirus is reported as active. Turn yours back on, or uninstall it so that Microsoft Defender takes over.", links=security_link))
+    elif d.get("rt") is False:
+        out.append(_item(G, "av", "Microsoft Defender", "bad", "real-time protection is OFF" + (" (with tamper protection on, Windows turns it back on by itself)" if d.get("tamper") else ""),
+                         "Without real-time protection nothing checks downloaded files, attachments or USB drives. If this was a deliberate choice, at least run manual scans regularly.",
+                         [_act("defender.rt", "Turn real-time protection back on", admin=True, recommended=False)], links=security_link))
+    else:
+        out.append(_unread(G, "av", "Antivirus", links=security_link))
+    if not on and d.get("sigAge") and d["sigAge"] > 7:
+        out.append(_item(G, "sig", "Antivirus definitions", "warn", f"{d['sigAge']} days old", "The definitions have not been updated for more than a week.",
+                         links=[{"label": "Open Windows Update", "uri": "ms-settings:windowsupdate"}]))
     fw = s.get("firewall") or []
     offp = [f["name"] for f in fw if not f.get("on")]
-    if fw:
+    if not fw:
+        out.append(_unread(G, "fw", "Windows Firewall"))
+    else:
         out.append(_item(G, "fw", "Windows Firewall", "bad" if offp else "ok", ("off for: " + ", ".join(offp)) if offp else "on for all profiles",
                          "The firewall blocks unsolicited incoming connections. It should stay on, especially on public networks.",
                          [_act("fw.on", "Turn the firewall back on", {"profiles": offp}, admin=True)] if offp else []))
     sb = s.get("secureBoot")
-    out.append(_item(G, "sb", "Secure Boot", "ok" if sb == 1 else "warn" if sb == 0 else "info", {1: "on", 0: "off"}.get(sb, "cannot be detected (legacy BIOS?)"),
+    out.append(_item(G, "sb", "Secure Boot", "ok" if sb == 1 else "warn" if sb == 0 else "info", {1: "on", 0: "off"}.get(sb, UNREAD + " (legacy BIOS?)"),
                      "Prevents unsigned bootloaders and drivers (rootkits) from starting. Some anti-cheat systems (for example Vanguard, FACEIT) require it. You turn it on in the BIOS."))
     tpm = s.get("tpm")
-    out.append(_item(G, "tpm", "TPM", "ok" if tpm and tpm.get("ok") else "warn", tpm["name"] if tpm else "not found",
+    out.append(_unread(G, "tpm", "TPM") if not tpm and not s.get("tpmRead") else _item(G, "tpm", "TPM", "ok" if tpm and tpm.get("ok") else "warn", tpm["name"] if tpm else "not found",
                      "The security chip used by BitLocker, Windows Hello and some anti-cheat systems. Windows 11 requires it."))
     vbs = s.get("vbs")
-    out.append(_item(G, "vbs", "Core isolation (VBS / Memory integrity)", "ok" if s.get("hvci") else "info",
+    out.append(_unread(G, "vbs", "Core isolation (VBS / Memory integrity)") if vbs is None else _item(G, "vbs", "Core isolation (VBS / Memory integrity)", "ok" if s.get("hvci") else "info",
                      ("VBS running" if vbs == 2 else "VBS not running") + (" · Memory integrity on" if s.get("hvci") else " · Memory integrity off"),
                      "Memory integrity stops malicious drivers from modifying the kernel. It costs a few percentage points of FPS in CPU-bound games: it is a trade-off between security and performance.",
                      links=[{"label": "Open Core isolation", "uri": "windowsdefender://coreisolation"}]))
@@ -477,16 +549,17 @@ def _driver_items(R):
     b = R.get("bios") or {}
     bdate = b.get("date") or ""
     old = bdate and bdate < time.strftime("%Y-%m-%d", time.localtime(time.time() - 2 * 365 * 86400))
-    out.append(_item(G, "bios", "BIOS", "info" if old else "ok", f"{b.get('vendor', '')} {b.get('version', '')} dated {bdate} · {b.get('board') or b.get('model')}",
+    board = b.get("board") or b.get("model") or ""
+    value = " · ".join(filter(None, [f"{b.get('vendor') or ''} {b.get('version') or ''}".strip(), board]))
+    out.append(_item(G, "bios", "BIOS", "info" if old or not bdate else "ok", f"{value} · " + (f"dated {bdate}" if bdate else f"date {UNREAD}"),
                      "BIOS updates fix CPU and RAM stability, compatibility and security issues. Check the manufacturer's website for a newer version (read the notes before updating)." + (" This BIOS is more than two years old." if old else ""),
-                     links=[{"label": "Search for the latest BIOS", "uri": "https://www.google.com/search?q=" + (b.get("board") or b.get("model") or "").replace(" ", "+") + "+BIOS+download"}]))
+                     links=[{"label": "Search for the latest BIOS", "uri": "https://www.google.com/search?q=" + quote_plus(board) + "+BIOS+download"}]))
     c = R.get("cpu") or {}
     mc = c.get("microcode")
-    import re
     vmin = bool(re.search(r"i[579]-1[34][4-9]\d{2}(K|KF|KS|F|T)?\b", c.get("name") or "")) and not re.search(r"i[3579]-1[34]\d{3}(H|HX|U|P)\b", c.get("name") or "")
     if vmin:
-        st = "bad" if mc and mc < 0x12B else "info" if mc and mc < 0x12F else "ok"
-        out.append(_item(G, "microcode", "CPU microcode (Intel 13th/14th gen)", st, f"{c.get('name')} · 0x{mc:X}" if mc else c.get("name"),
+        st = "info" if not mc else "bad" if mc < 0x12B else "info" if mc < 0x12F else "ok"
+        out.append(_item(G, "microcode", "CPU microcode (Intel 13th/14th gen)", st, f"{c.get('name')} · " + (f"0x{mc:X}" if mc else f"microcode {UNREAD}"),
                          "These CPUs can degrade over time (the Vmin Shift problem). The fix is in microcode 0x12B and later, which comes with the BIOS update; in the BIOS, use the \"Intel Default Settings\" profile."))
     for g in R.get("gpus") or []:
         pnp = (g.get("pnp") or "").upper()
@@ -496,7 +569,7 @@ def _driver_items(R):
         url = {"NVIDIA": "https://www.nvidia.com/en-us/drivers/", "AMD": "https://www.amd.com/en/support/download/drivers.html", "Intel": "https://www.intel.com/content/www/us/en/support/detect.html"}[vendor]
         gd = g.get("date") or ""
         old = gd and gd < time.strftime("%Y-%m-%d", time.localtime(time.time() - 365 * 86400))
-        out.append(_item(G, f"gpu-{g['name']}", f"Graphics driver: {g['name']}", "info" if old else "ok", f"{g.get('version')} dated {gd}",
+        out.append(_item(G, f"gpu-{g['name']}", f"Graphics driver: {g['name']}", "info" if old or not gd else "ok", f"{g.get('version') or ''} " + (f"dated {gd}" if gd else f"· date {UNREAD}"),
                          ("Driver more than a year old: recent games and stability fixes need up-to-date drivers. " if old else "")
                          + "Always download from the official website; if you have problems, do a clean reinstall with DDU.",
                          links=[{"label": f"Official {vendor} drivers", "uri": url}]))
@@ -551,23 +624,34 @@ class Auditor:
         self.updated = 0
         self.running = False
         self.error = ""
+        self.failed = 0
+        self.again = False
 
     def refresh(self):
         with self.lock:
             if self.running:
+                self.again = True  # something may have changed after the current collection read it
                 return
             self.running = True
+        while True:
+            self._collect()
+            with self.lock:
+                if not self.again:
+                    self.running = False
+                    return
+                self.again = False
+
+    def _collect(self):
         try:
-            raw = runner.run(_PS_GATHER, timeout=180).get("data") or {}
+            raw = runner.run(_PS_GATHER, timeout=180).get("data")
+            if not raw:
+                raise runner.RunError("The check-up returned no data.")
             items = evaluate(raw)
             with self.lock:
-                self.raw, self.items, self.updated, self.error = raw, items, time.time(), ""
+                self.raw, self.items, self.updated, self.error, self.failed = raw, items, time.time(), "", 0
         except Exception as e:
             with self.lock:
-                self.error = str(e)
-        finally:
-            with self.lock:
-                self.running = False
+                self.error, self.failed = str(e), time.time()
 
     def resolve(self, uids):
         """Codes sent by the page -> actions. Only what the last check-up proposed exists here; the rest becomes an unknown action."""
@@ -576,7 +660,7 @@ class Auditor:
             for s in (self.raw or {}).get("startup") or []:
                 params = _toggle_params(s)
                 proposed[_uid("startup.toggle", params)] = {"id": "startup.toggle", "params": params}
-        return [proposed.get(u) for u in uids]
+        return [proposed.get(u) for u in dict.fromkeys(uids)]
 
     def refresh_async(self):
         threading.Thread(target=self.refresh, daemon=True).start()
@@ -584,7 +668,10 @@ class Auditor:
     def state(self):
         with self.lock:
             counts = {s: sum(1 for i in self.items if i["status"] == s) for s in ("ok", "info", "warn", "bad")}
-            return {"items": self.items, "groups": GROUPS, "updated": self.updated, "running": self.running, "error": self.error,
+            updated = self.updated
+            if not updated and time.time() - self.failed < RETRY_PAUSE:
+                updated = self.failed  # the server starts a collection by itself while this is 0
+            return {"items": self.items, "groups": GROUPS, "updated": updated, "running": self.running, "error": self.error,
                     "counts": counts, "startup": startup_list(self.raw or {})}
 
 

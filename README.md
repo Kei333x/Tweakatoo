@@ -55,7 +55,7 @@ The browser opens at http://127.0.0.1:8765. Alternatively, download the ZIP from
 
 ## Features
 
-- **Live process list** (refreshed every 2 seconds), with app icon, CPU, RAM, GPU, disk I/O, threads and PID.
+- **Live process list** (refreshed every 2-3 seconds), with app icon, CPU, RAM, GPU, disk I/O, threads and PID.
 - **"System health" tab**:
   - an always-on **sentinel**, no administrator rights needed: every minute it counts graphics driver resets, WHEA hardware errors, unexpected shutdowns and blue screens since the last boot and over the last 7 days; an indicator at the top turns red as soon as a critical event appears;
   - **crash analysis** in one click (quick or full, period, report language Italian/English): runs Crash Analyzer through a UAC prompt, shows progress and then the results right in the page: main hypothesis, problems with what to do about them, PCIe link of the graphics card, WHEA errors per device, WinDbg analysis, tests and events filterable by category;
@@ -72,7 +72,7 @@ The browser opens at http://127.0.0.1:8765. Alternatively, download the ZIP from
 
   Every change saves the previous value in the Journal and can be undone. Changes that need administrator rights go through **a single UAC prompt**, even when there is more than one. The **"Apply recommended"** button shows the list with the recommended items already selected and the personal ones left for you to choose.
 - **"Cleanup" tab** (guided cleanup): size of caches and temporary files (Windows, error reports, Windows Update, DISM, Recycle Bin, npm, pip, uv, Yarn, pnpm, NuGet, Docker with virtual disk compaction, NVIDIA/AMD/DirectX shaders, Spotify, Discord) and one-click cleaning. Only what regenerates on its own is deleted; personal files (Downloads) are only shown; sizes do not count what sits behind junctions and symbolic links; a cleanup that fails is reported as failed; items that need a program to be closed check that first.
-  - **Large files** (the largest files on disk; on request, threshold 500 MB / 1 GB / 5 GB): searches all fixed disks, with progress and a stop button, and groups the files by category (video and audio, games, disk images and virtual machines, archives and installers, development and AI models, installed programs, backups, dumps and logs, system files with an explanation of `pagefile.sys`/`hiberfil.sys`/`swapfile.sys`, other). Every file opens in File Explorer. The **"Left unused"** group (temporary files older than 3 days, interrupted downloads, old `.tmp` files, old crash dumps, `Windows.old`, `$WINDOWS.~BT`, `$Windows.~WS`, `ESD`, extracted NVIDIA/AMD/Intel drivers) is the only one you can delete: explicit choice, confirmation, a check that the file is not in use, Recycle Bin when possible (it tells you when it is not), UAC for protected folders, everything in the Journal. ProgramData's `Package Cache` is shown but cannot be deleted (uninstallers need it). Leftover folders are searched only on the system disk. If the Recycle Bin does not accept a file, the monitor does not delete it on its own: it asks you to retry with "Delete permanently". It does not follow junctions and symbolic links, and it skips `WinSxS` and `node_modules` (except inside `Windows.old`, which is measured in full). The first search can take a few minutes; later ones are much faster.
+  - **Large files** (the largest files on disk; on request, threshold 500 MB / 1 GB / 5 GB): searches all fixed disks, with progress and a stop button, and groups the files by category (video and audio, games, disk images and virtual machines, archives and installers, development and AI models, installed programs, backups, dumps and logs, system files with an explanation of `pagefile.sys`/`hiberfil.sys`/`swapfile.sys`, other). Every file opens in File Explorer. The **"Left unused"** group (files older than 3 days in the temporary folders of Windows, browser downloads interrupted more than 7 days ago, old crash dumps, `Windows.old`, `$WINDOWS.~BT`, `$Windows.~WS`, `ESD`, extracted NVIDIA/AMD/Intel drivers) is the only one you can delete: explicit choice, confirmation, a check that the file is not in use and has not changed since the search, Recycle Bin when possible (it tells you when it is not), UAC for protected folders, everything in the Journal. ProgramData's `Package Cache` is shown but cannot be deleted (uninstallers need it). Leftover folders are searched only on the system disk. If the Recycle Bin does not accept a file, the monitor does not delete it on its own: it asks you to retry with "Delete permanently". It does not follow junctions and symbolic links, and it skips `WinSxS` and `node_modules` (except inside `Windows.old`, which is measured in full). The first search can take a few minutes; later ones are much faster.
 - **"Tools" tab**:
   - **game mode**: closes the apps you choose (with a normal close request; forced only if enabled), Docker Desktop and WSL, shows the RAM freed and reopens everything when you finish;
   - **before/after benchmark** (about 30 seconds): CPU on one core and on all cores, memory, disk (sequential and 4K latency), internet and DNS latency; comparison between two runs with the differences in percent and a warning if the PC was busy during the measurement;
@@ -183,7 +183,7 @@ powershell -ExecutionPolicy Bypass -File crash_analyzer.ps1 -Mode quick -Lang en
 |---|---|---|
 | `-Mode` | `quick`, `full` (omitted: interactive menu) | menu |
 | `-Lang` | `it`, `en` | `en` |
-| `-Days` | number of days to analyze | 90 |
+| `-Days` | number of days to analyze (up to 3650) | 90 |
 | `-OutDir` | report folder | `Desktop\Crash-Report-PCNAME-DATE` |
 | `-Json` | also writes `report.json` | no |
 | `-StatusFile` | JSON file with progress | none |
@@ -235,7 +235,7 @@ Requests to `/api/…` need the `X-Session-Key` header with the key found in the
 
 | Endpoint | Description |
 |---|---|
-| `GET /api/processes` | List of processes with resources, descriptions and context, plus system data |
+| `GET /api/processes` | List of processes with resources, descriptions and context, plus system data. `error` is not empty if the last reading failed |
 | `GET /api/details?pid=N` | Details computed on request: command line, parent and child processes, network connections |
 | `GET /api/icon?path=...` | PNG icon of the executable (only for running processes) |
 | `GET /api/network?pings=20` | Runs the network test (5-60 pings per destination) and returns stability, DNS ranking, adapter data and verdicts. Takes about 10 seconds; one test at a time |
@@ -250,7 +250,7 @@ Requests to `/api/…` need the `X-Session-Key` header with the key found in the
 | `POST /api/actions/run` | Applies one or more changes (JSON body `{"uids":[…]}`, with the `uid` of the actions listed by `GET /api/audit`) |
 | `GET /api/journal` · `POST /api/journal/undo?id=` · `POST /api/journal/note` · `POST /api/journal/delete?id=` | Journal: list, undo, manual notes |
 | `GET /api/cleanup` · `POST /api/cleanup/scan` · `POST /api/cleanup/run` · `POST /api/cleanup/open?id=` | Cleanup: sizes, recalculation, emptying (`{"ids":[…]}`), opening the folder |
-| `GET /api/bigfiles` · `POST /api/bigfiles/scan` · `POST /api/bigfiles/cancel` · `POST /api/bigfiles/reveal` · `POST /api/bigfiles/delete` | Large files: state and results with progress, start (`{"min":bytes}`), stop, opening in File Explorer (`{"path":…}`), deletion of only the "left unused" items from the last search (`{"paths":[…],"permanent":false}`) |
+| `GET /api/bigfiles` · `POST /api/bigfiles/scan` · `POST /api/bigfiles/cancel` · `POST /api/bigfiles/reveal` · `POST /api/bigfiles/delete` | Large files: state and results with progress, start (`{"min":bytes}`), stop, opening in File Explorer (`{"path":…}`), deletion of only the "left unused" items from the last search (`{"paths":[…],"permanent":false}`), with the space `freed` and the space moved to the Recycle Bin (`binned`) |
 | `GET /api/gamemode` · `POST /api/gamemode/settings` · `POST /api/gamemode/on` · `POST /api/gamemode/off` | Game mode |
 | `GET /api/bench` · `POST /api/bench/run` · `POST /api/bench/delete?id=` | Benchmark |
 | `GET /api/settings` · `POST /api/settings/autostart` | Automatic startup and icon |
@@ -292,7 +292,9 @@ Requests to `/api/…` need the `X-Session-Key` header with the key found in the
 - The network test measures IPv4 only; configured IPv6 DNS servers are ignored.
 - Windows does not record the real CPU and GPU temperatures or the quality of the power supply: for shutdowns without a blue screen you also need HWiNFO64 and, if possible, a test with another power supply.
 - The Crash Analyzer RAM test is a basic check: the reliable test remains MemTest86 from a USB stick.
-- If you stop a full analysis, any child processes already started (WinDbg, chkdsk) keep running to the end on their own.
+- If you stop a full analysis, its working folder in `C:\Program Files\PC-control-work` stays until an analysis run at least a day later.
+- If the monitor is closed by force or the PC loses power exactly while a change is being applied, that change may be missing from the Journal.
+- Undoing an older change after a newer one on the same setting brings back the older value, without a warning.
 - Reports in `crash_reports\` are not deleted automatically.
 - The dashboard interface is in English; Crash Analyzer reports are in Italian or English. Entries already in the Journal keep the language they were written in.
 - The PC check-up takes 10-20 seconds and measuring the cleanup up to a minute: they are prepared in the background after startup.
@@ -309,7 +311,7 @@ Reports and proposals are welcome in [Issues](https://github.com/Kei333x/PC-cont
 - The easiest way to contribute is to [add a program description](#how-to-add-a-description).
 - Ideas and planned improvements: [`ROADMAP.md`](ROADMAP.md). Release notes: [`CHANGELOG.md`](CHANGELOG.md).
 - Project constraints: no external libraries in the interface, compatibility with Windows PowerShell 5.1, every change to the system must be undoable.
-- Automated tests cover the Journal, the event log, the local server, the actions and the deletions with administrator rights: `python -m pytest` (needs `pip install -r requirements-dev.txt`) and `powershell.exe -NoProfile -Command "Invoke-Pester .\tests\ps"` (Pester 3.4, included in Windows). They use temporary folders and do not change the system.
+- Automated tests cover every Python module, the page and Crash Analyzer: `python -m pytest` (needs `pip install -r requirements-dev.txt`) and `powershell.exe -NoProfile -Command "Invoke-Pester .\tests\ps"` (Pester 3.4, included in Windows). They use temporary folders and do not change the system.
 
 ## License
 

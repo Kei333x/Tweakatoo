@@ -7,12 +7,14 @@ import ctypes
 import hashlib
 import json
 import os
+import random
 import statistics
 import tempfile
 import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from ctypes import wintypes
 
 import psutil
@@ -59,10 +61,7 @@ def cpu_test(seconds=2.5, tries=2):
 
 
 def _write(data):
-    with as_user():
-        os.makedirs(os.path.dirname(FILE), exist_ok=True)
-        with open(FILE, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=1)
+    journal.write_atomic(FILE, lambda f: json.dump(data, f, ensure_ascii=False, indent=1))
 
 
 def mem_test(size_mb=512, rounds=6):
@@ -77,49 +76,65 @@ def mem_test(size_mb=512, rounds=6):
     return {"copy_gbs": round(best, 1)}
 
 
+def _checked(ok):
+    if not ok:
+        raise OSError(f"disk test failed (error {ctypes.get_last_error()})")
+
+
+@contextmanager
+def _opened(path, access, disposition, flags):
+    h = _k32.CreateFileW(path, access, 0, None, disposition, NO_BUFFERING | flags, None)
+    _checked(h != INVALID)
+    try:
+        yield h
+    finally:
+        _k32.CloseHandle(h)
+
+
+def _transfer(fn, h, buf, size):
+    done = wintypes.DWORD()
+    _checked(fn(h, buf, size, ctypes.byref(done), None) and done.value == size)
+
+
 def disk_test(size_mb=1024, chunk_mb=4, random_seconds=3):
-    folder = os.path.join(os.environ.get("SystemDrive", "C:") + "\\", "")
-    free = psutil.disk_usage(folder).free
-    if free < (size_mb * 2**20) * 5:
+    tmp = tempfile.gettempdir()  # where the test file goes, not necessarily on the system drive
+    if psutil.disk_usage(tmp).free < (size_mb * 2**20) * 5:
         return {"error": "not enough free space"}
-    path = os.path.join(tempfile.gettempdir(), f"mp-bench-{uuid.uuid4().hex[:8]}.bin")
+    path = os.path.join(tmp, f"mp-bench-{uuid.uuid4().hex[:8]}.bin")
     chunk = chunk_mb * 2**20
     buf = _k32.VirtualAlloc(None, chunk, 0x3000, 0x04)
+    if not buf:
+        return {"error": "not enough memory"}
     ctypes.memmove(buf, os.urandom(chunk), chunk)
     out = {}
     try:
-        h = _k32.CreateFileW(path, 0xC0000000, 0, None, 2, NO_BUFFERING | WRITE_THROUGH | SEQUENTIAL, None)
-        if h == INVALID:
-            return {"error": f"error {ctypes.get_last_error()}"}
-        w = wintypes.DWORD()
-        t = time.perf_counter()
-        for _ in range(size_mb // chunk_mb):
-            _k32.WriteFile(h, buf, chunk, ctypes.byref(w), None)
-        out["seq_write"] = round(size_mb / (time.perf_counter() - t))
-        _k32.CloseHandle(h)
-        best = 0
-        for _ in range(2):
-            h = _k32.CreateFileW(path, 0x80000000, 0, None, 3, NO_BUFFERING | SEQUENTIAL, None)
+        with _opened(path, 0xC0000000, 2, WRITE_THROUGH | SEQUENTIAL) as h:
             t = time.perf_counter()
             for _ in range(size_mb // chunk_mb):
-                _k32.ReadFile(h, buf, chunk, ctypes.byref(w), None)
-            best = max(best, size_mb / (time.perf_counter() - t))
-            _k32.CloseHandle(h)
+                _transfer(_k32.WriteFile, h, buf, chunk)
+            out["seq_write"] = round(size_mb / (time.perf_counter() - t))
+        best = 0
+        for _ in range(2):
+            with _opened(path, 0x80000000, 3, SEQUENTIAL) as h:
+                t = time.perf_counter()
+                for _ in range(size_mb // chunk_mb):
+                    _transfer(_k32.ReadFile, h, buf, chunk)
+                best = max(best, size_mb / (time.perf_counter() - t))
         out["seq_read"] = round(best)
         # Random 4 KB reads, one at a time (QD1): measures latency, which is what you feel when opening programs
-        import random
-        h = _k32.CreateFileW(path, 0x80000000, 0, None, 3, NO_BUFFERING | RANDOM, None)
-        blocks = size_mb * 256
-        lat = []
-        end = time.perf_counter() + random_seconds
-        while time.perf_counter() < end:
-            _k32.SetFilePointerEx(h, random.randrange(blocks) * 4096, None, 0)
-            t = time.perf_counter()
-            _k32.ReadFile(h, buf, 4096, ctypes.byref(w), None)
-            lat.append(time.perf_counter() - t)
-        _k32.CloseHandle(h)
+        with _opened(path, 0x80000000, 3, RANDOM) as h:
+            blocks = size_mb * 256
+            lat = []
+            end = time.perf_counter() + random_seconds
+            while time.perf_counter() < end:
+                _checked(_k32.SetFilePointerEx(h, random.randrange(blocks) * 4096, None, 0))
+                t = time.perf_counter()
+                _transfer(_k32.ReadFile, h, buf, 4096)
+                lat.append(time.perf_counter() - t)
         out["rand4k_iops"] = round(len(lat) / sum(lat)) if lat else 0
         out["rand4k_us"] = round(statistics.median(lat) * 1e6) if lat else 0
+    except OSError as e:
+        return {"error": str(e)}
     finally:
         _k32.VirtualFree(buf, 0, 0x8000)
         try:
@@ -131,7 +146,8 @@ def disk_test(size_mb=1024, chunk_mb=4, random_seconds=3):
 
 def net_test():
     rows = network.stability_test(pings=10, interval=0.1)
-    inet = [r for r in rows if r["label"] != "Home router" and r["avg"] is not None]
+    public = [r for r in rows if r["label"] != "Home router"]
+    inet = [r for r in public if r["avg"] is not None]
     dns = [ip for ip in network.system_dns() if ":" not in ip]
     dtimes = []
     if dns:
@@ -141,7 +157,7 @@ def net_test():
             if t is not None:
                 dtimes.append(t)
     return {"latency": min((r["avg"] for r in inet), default=None), "jitter": max((r["jitter"] for r in inet), default=None),
-            "lost": sum(r["lost"] for r in inet), "dns": round(statistics.median(dtimes), 1) if dtimes else None}
+            "lost": sum(r["lost"] for r in public), "dns": round(statistics.median(dtimes), 1) if dtimes else None}
 
 
 # ---------------------------------------------------------------- running and storage
@@ -156,16 +172,25 @@ METRICS = [  # key, label, unit, higher is better
 
 
 def _load():
+    """Raises OSError if the archive exists but cannot be read, so that it is never replaced by an empty one."""
     try:
-        with open(FILE, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
+        with as_user(), open(FILE, encoding="utf-8-sig") as f:
+            data = json.load(f)
+        if isinstance(data, list):
+            return [r for r in data if isinstance(r, dict) and "id" in r and "ts" in r]
+    except FileNotFoundError:
         return []
+    except ValueError:
+        pass
+    with as_user():
+        os.replace(FILE, f"{os.path.splitext(FILE)[0]}.corrupt-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:4]}.json")
+    return []
 
 
 class Bench:
     def __init__(self):
         self.lock = threading.Lock()
+        self.archive = threading.Lock()  # one read-and-rewrite of the results at a time
         self.status = None
 
     def start(self, label):
@@ -193,9 +218,8 @@ class Bench:
             self._step("network")
             res["net"] = net_test()
             res["duration"] = round(time.time() - res["ts"])
-            data = _load()
-            data.append(res)
-            _write(data)
+            with self.archive:
+                _write(_load() + [res])
             journal.add("bench", f"Benchmark: {res['label']}", f"CPU {res['cpu']['single']}/{res['cpu']['multi']} MB/s · disk {res['disk'].get('seq_read', '?')} MB/s",
                         after={"bench_id": res["id"]})
             with self.lock:
@@ -205,12 +229,20 @@ class Bench:
                 self.status = {"state": "error", "msg": str(e)}
 
     def results(self):
-        return sorted(_load(), key=lambda r: r["ts"], reverse=True)
+        try:
+            with self.archive:
+                return sorted(_load(), key=lambda r: r["ts"], reverse=True)
+        except OSError:
+            return []
 
     def delete(self, rid):
-        journal.remove_where(lambda e: e["kind"] == "bench" and (e.get("after") or {}).get("bench_id") == rid)
-        data = [r for r in _load() if r["id"] != rid]
-        _write(data)
+        with self.archive:
+            try:
+                data = [r for r in _load() if r["id"] != rid]  # first: nothing is touched if it cannot be read
+                journal.remove_where(lambda e: e["kind"] == "bench" and (e.get("after") or {}).get("bench_id") == rid)
+                _write(data)
+            except OSError as e:  # the error the server already reports to the page
+                raise journal.JournalError(f"Benchmark results not available: {e}") from e
 
 
 bench = Bench()

@@ -40,14 +40,20 @@ def _render(hicon, size, flags):
     bmi = BITMAPINFOHEADER(ctypes.sizeof(BITMAPINFOHEADER), size, -size, 1, 32, 0, 0, 0, 0, 0, 0)
     bits = ctypes.c_void_p()
     dc = _gdi32.CreateCompatibleDC(None)
-    bmp = _gdi32.CreateDIBSection(dc, ctypes.byref(bmi), 0, ctypes.byref(bits), None, 0)
-    old = _gdi32.SelectObject(dc, bmp)
-    ctypes.memset(bits, 0, size * size * 4)
-    _user32.DrawIconEx(dc, 0, 0, hicon, size, size, 0, None, flags)
-    data = ctypes.string_at(bits, size * size * 4)
-    _gdi32.SelectObject(dc, old)
-    _gdi32.DeleteObject(bmp)
-    _gdi32.DeleteDC(dc)
+    try:
+        bmp = _gdi32.CreateDIBSection(dc, ctypes.byref(bmi), 0, ctypes.byref(bits), None, 0)
+        if not bmp:
+            raise OSError("bitmap not created")
+        old = _gdi32.SelectObject(dc, bmp)
+        try:
+            ctypes.memset(bits, 0, size * size * 4)
+            _user32.DrawIconEx(dc, 0, 0, hicon, size, size, 0, None, flags)
+            data = ctypes.string_at(bits, size * size * 4)
+        finally:
+            _gdi32.SelectObject(dc, old)
+            _gdi32.DeleteObject(bmp)
+    finally:
+        _gdi32.DeleteDC(dc)
     return Image.frombuffer("RGBA", (size, size), data, "raw", "BGRA", 0, 1)
 
 

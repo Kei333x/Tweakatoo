@@ -9,12 +9,15 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import socket
 import struct
 import sys
 import threading
 import time
+from collections import namedtuple
+from contextlib import contextmanager
 from ctypes import wintypes
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -36,7 +39,7 @@ import network
 import tray
 from gpu import GpuMonitor, ENGINE_NAMES
 from knowledge import KNOWN, CATEGORY_BY_PATH, MUST_BE_SYSTEM32
-from winsafe import confirm, is_admin, open_as_user
+from winsafe import SYSTEM32, WINDIR, confirm, is_admin, open_as_user
 
 __version__ = "2.1.0"
 HOST, PORT = "127.0.0.1", 8765
@@ -122,15 +125,67 @@ def refresh_services_forever():
 
 # ---------------------------------------------------------------- process collection
 
-_procs = {}     # pid -> psutil.Process (needed to measure CPU between two readings)
-_io_prev = {}   # pid -> (t, read_bytes, write_bytes)
-_cmdlines = {}  # pid -> command line (does not change during the process lifetime)
-_gpu = GpuMonitor()
-_ctx = context.Context()
+class _ProcessEntry(ctypes.Structure):  # SYSTEM_PROCESS_INFORMATION
+    _fields_ = [("next", wintypes.ULONG), ("threads", wintypes.ULONG), ("_1", ctypes.c_longlong), ("_2", wintypes.ULONG * 2),
+                ("_3", ctypes.c_ulonglong), ("created", ctypes.c_longlong), ("user", ctypes.c_longlong), ("kernel", ctypes.c_longlong),
+                ("name_bytes", wintypes.USHORT), ("_4", wintypes.USHORT), ("name", ctypes.c_void_p), ("_5", wintypes.LONG),
+                ("pid", ctypes.c_size_t), ("ppid", ctypes.c_size_t), ("handles", wintypes.ULONG), ("_6", wintypes.ULONG),
+                ("_7", ctypes.c_size_t * 3), ("_8", wintypes.ULONG), ("_9", ctypes.c_size_t), ("mem", ctypes.c_size_t),
+                ("_10", ctypes.c_size_t * 6), ("private", ctypes.c_size_t), ("_11", ctypes.c_longlong * 3),
+                ("read", ctypes.c_longlong), ("write", ctypes.c_longlong), ("_12", ctypes.c_longlong)]
+
+
+_ntdll = ctypes.WinDLL("ntdll")
+_ntdll.NtQuerySystemInformation.argtypes = [ctypes.c_int, ctypes.c_void_p, wintypes.ULONG, ctypes.POINTER(wintypes.ULONG)]
+_ntdll.NtQuerySystemInformation.restype = ctypes.c_ulong
+SystemProcess = namedtuple("SystemProcess", "pid ppid image created cpu threads handles mem private read write")
+
+
+def system_processes():
+    """All processes with one request to Windows. psutil repeats this same request for every process it cannot open and
+    for every thread count: with 800 processes a collection took more than 10 seconds of CPU."""
+    size, needed = 1 << 20, wintypes.ULONG()
+    while True:
+        buf = ctypes.create_string_buffer(size)
+        status = _ntdll.NtQuerySystemInformation(5, buf, size, ctypes.byref(needed))
+        if status != 0xC0000004:  # STATUS_INFO_LENGTH_MISMATCH
+            break
+        size = max(size, needed.value) + (1 << 18)
+    if status:
+        raise OSError(f"list of processes not available (status {status:#x})")
+    out, offset = [], 0
+    while True:
+        e = _ProcessEntry.from_buffer(buf, offset)
+        image = ctypes.wstring_at(e.name, e.name_bytes // 2) if e.name else "System Idle Process"
+        created = (e.created - 116444736000000000) / 1e7 if e.created else 0
+        out.append(SystemProcess(e.pid, e.ppid, image, created, (e.user + e.kernel) / 1e7, e.threads, e.handles, e.mem, e.private,
+                                 e.read, e.write))
+        if not e.next:
+            return out
+        offset += e.next
+
+
+def read_identity(pid, image):
+    """What does not change during the life of a process."""
+    p = psutil.Process(pid)
+    def safe(fn, default):
+        try:
+            return fn() or default
+        except Exception:
+            return default
+    return {"name": safe(p.name, image), "exe": safe(p.exe, ""), "user": safe(p.username, "").split("\\")[-1],
+            "cmdline": " ".join(safe(p.cmdline, []))}
+
+
+_procs = {}  # pid -> {created, identity, last reading}: a different creation time means that Windows reused the PID
+_gpu = _ctx = None  # created by start_collectors: importing the module must start nothing
 _icon_cache = {}
 _exe_paths = set()
-_snapshot = {"processes": [], "system": {}, "time": 0}
+_snapshot = {"processes": [], "system": {}, "time": 0, "error": ""}
 _snap_lock = threading.Lock()
+
+
+_SYSTEM_FOLDERS = tuple(p.lower().replace("\\", "/") + "/" for p in (SYSTEM32, os.path.join(WINDIR, "SysWOW64")))
 
 
 def classify(name, exe):
@@ -146,7 +201,7 @@ def classify(name, exe):
     if not category:
         category = "System" if not exe else "Other"
     warning = None
-    if key in MUST_BE_SYSTEM32 and path and "/windows/system32/" not in path and "/windows/syswow64/" not in path:
+    if key in MUST_BE_SYSTEM32 and path and not path.startswith(_SYSTEM_FOLDERS):
         warning = ("This name belongs to a system process, but the executable is NOT in "
                    "C:\\Windows\\System32: this is typical malware behavior. Run an antivirus scan.")
     return known, category, warning
@@ -156,7 +211,7 @@ def location_hint(exe):
     path = (exe or "").lower().replace("\\", "/")
     if not path:
         return "Path not accessible (protected or system process; run as administrator to see it)."
-    if "/windows/system32/" in path or "/windows/syswow64/" in path:
+    if path.startswith(_SYSTEM_FOLDERS):
         return "Windows component (system folder)."
     if "/windowsapps/" in path:
         return "App installed from the Microsoft Store."
@@ -166,7 +221,7 @@ def location_hint(exe):
         return "Running from the temporary folder: typical of installers, but keep an eye on it if it stays running."
     if "/appdata/" in path:
         return "Program installed for your user only (AppData folder)."
-    if "/windows/" in path:
+    if path.startswith(WINDIR.lower().replace("\\", "/") + "/"):
         return "Windows component."
     return "Custom location."
 
@@ -243,123 +298,71 @@ def build_context(row, parent_name):
     return facts, summary
 
 
+def _row(s, now, g, windows):
+    pid = s.pid
+    p = _procs.get(pid)
+    if p is None or p["created"] != s.created:
+        p = _procs[pid] = {"created": s.created, "identity": read_identity(pid, s.image), "last": None}
+    identity, last = p["identity"], p["last"]
+    p["last"] = (now, s.cpu, s.read, s.write)
+    row = {"pid": pid, "name": identity["name"], "exe": identity["exe"], "cpu": 0.0, "mem": s.mem, "private": s.private,
+           "threads": s.threads, "handles": s.handles, "ppid": s.ppid, "user": identity["user"],
+           "started": s.created, "io_read": 0, "io_write": 0}
+    if last and now > last[0]:
+        dt = now - last[0]
+        row["cpu"] = round(max(0.0, s.cpu - last[1]) / dt / NCPU * 100, 1)
+        row["io_read"], row["io_write"] = max(0, (s.read - last[2]) / dt), max(0, (s.write - last[3]) / dt)
+    known, category, warning = classify(row["name"], row["exe"])
+    fi = file_info(row["exe"])
+    row["category"] = category
+    row["file_desc"] = fi.get("description", "")
+    row["company"] = fi.get("company", "")
+    row["product"] = fi.get("product", "")
+    row["version"] = fi.get("version", "")
+    row["explain"] = known[1] if known else ""
+    row["closable"] = known[2] if known else ("yes" if category in ("App", "Development", "Other") else "caution")
+    row["warning"] = warning
+    row["location"] = location_hint(row["exe"])
+    with _services_lock:
+        row["services"] = _services.get(pid, [])
+    if pid == 0:  # "System Idle Process" measures idle CPU, not usage
+        row["cpu"] = 0.0
+    row["gpu"] = g.get("gpu", 0.0)
+    row["gpu_engine"] = g.get("engine", "")
+    row["gpu_dedicated"] = g.get("dedicated", 0)
+    row["gpu_shared"] = g.get("shared", 0)
+    row["windows"] = windows
+    row["role"] = context.process_role(identity["cmdline"])
+    return row
+
+
 def collect():
-    now = time.time()
-    seen = set()
+    global _exe_paths
     out = []
     gpu_by_pid, gpu_total = _gpu.sample()
     try:
         windows = context.window_titles()
     except Exception:
         windows = {}
-    for p in psutil.process_iter():
-        pid = p.pid
-        seen.add(pid)
-        proc = _procs.get(pid)
-        if proc is None:
-            proc = p
-            _procs[pid] = proc
-            try:
-                proc.cpu_percent(None)  # first reading: initializes the counter
-            except Exception:
-                pass
-        row = {"pid": pid, "name": "?", "exe": "", "cpu": 0.0, "mem": 0, "private": 0, "threads": 0,
-               "handles": 0, "ppid": 0, "user": "", "started": 0, "io_read": 0, "io_write": 0}
+    table, now = system_processes(), time.monotonic()
+    for s in table:
         try:
-            with proc.oneshot():
-                row["name"] = proc.name()
-                try:
-                    row["exe"] = proc.exe()
-                except Exception:
-                    row["exe"] = ""
-                try:
-                    row["cpu"] = round(proc.cpu_percent(None) / NCPU, 1)
-                except Exception:
-                    row["cpu"] = 0.0
-                try:
-                    mi = proc.memory_info()
-                    row["mem"] = mi.rss
-                    row["private"] = getattr(mi, "private", 0)
-                except Exception:
-                    row["mem"] = row["private"] = 0
-                try:
-                    row["threads"] = proc.num_threads()
-                except Exception:
-                    row["threads"] = 0
-                try:
-                    row["handles"] = proc.num_handles()
-                except Exception:
-                    row["handles"] = 0
-                try:
-                    row["ppid"] = proc.ppid()
-                except Exception:
-                    row["ppid"] = 0
-                try:
-                    row["user"] = (proc.username() or "").split("\\")[-1]
-                except Exception:
-                    row["user"] = ""
-                try:
-                    row["started"] = proc.create_time()
-                except Exception:
-                    row["started"] = 0
-                try:
-                    io = proc.io_counters()
-                    prev = _io_prev.get(pid)
-                    if prev and now > prev[0]:
-                        dt = now - prev[0]
-                        row["io_read"] = max(0, (io.read_bytes - prev[1]) / dt)
-                        row["io_write"] = max(0, (io.write_bytes - prev[2]) / dt)
-                    else:
-                        row["io_read"] = row["io_write"] = 0
-                    _io_prev[pid] = (now, io.read_bytes, io.write_bytes)
-                except Exception:
-                    row["io_read"] = row["io_write"] = 0
-                if pid not in _cmdlines:
-                    try:
-                        _cmdlines[pid] = " ".join(proc.cmdline())
-                    except Exception:
-                        _cmdlines[pid] = ""
-        except (psutil.NoSuchProcess, psutil.ZombieProcess):
+            out.append(_row(s, now, gpu_by_pid.get(s.pid, {}), windows.get(s.pid, [])))
+        except psutil.NoSuchProcess:
             continue
-        except psutil.AccessDenied:
-            row.setdefault("name", "?")
-        known, category, warning = classify(row.get("name", ""), row.get("exe"))
-        fi = file_info(row.get("exe"))
-        row["category"] = category
-        row["file_desc"] = fi.get("description", "")
-        row["company"] = fi.get("company", "")
-        row["product"] = fi.get("product", "")
-        row["version"] = fi.get("version", "")
-        row["explain"] = known[1] if known else ""
-        row["closable"] = known[2] if known else ("yes" if category in ("App", "Development", "Other") else "caution")
-        row["warning"] = warning
-        row["location"] = location_hint(row.get("exe"))
-        with _services_lock:
-            row["services"] = _services.get(pid, [])
-        if pid == 0:  # "System Idle Process" measures idle CPU, not usage
-            row["cpu"] = 0.0
-        g = gpu_by_pid.get(pid, {})
-        row["gpu"] = g.get("gpu", 0.0)
-        row["gpu_engine"] = g.get("engine", "")
-        row["gpu_dedicated"] = g.get("dedicated", 0)
-        row["gpu_shared"] = g.get("shared", 0)
-        row["windows"] = windows.get(pid, [])
-        row["role"] = context.process_role(_cmdlines.get(pid, ""))
-        out.append(row)
+        except Exception as e:  # one unreadable process must not hide all the others
+            print("Process not read:", s.pid, repr(e), file=sys.stderr)
 
-    names = {r["pid"]: r.get("name", "?") for r in out}
+    names = {r["pid"]: r["name"] for r in out}
     for row in out:
-        parent = names.get(row.get("ppid")) if row.get("ppid") and row.get("ppid") != row["pid"] else None
+        parent = names.get(row["ppid"]) if row["ppid"] and row["ppid"] != row["pid"] else None
         row["parent_name"] = parent or ""
         row["facts"], row["summary"] = build_context(row, parent)
 
-    _exe_paths.clear()
-    _exe_paths.update(r["exe"] for r in out if r.get("exe"))
-    for pid in list(_procs):
-        if pid not in seen:
-            _procs.pop(pid, None)
-            _io_prev.pop(pid, None)
-            _cmdlines.pop(pid, None)
+    _exe_paths = paths = {r["exe"] for r in out if r["exe"]}
+    for cache, current in ((_procs, {s.pid for s in table}), (_icon_cache, paths), (_file_info_cache, paths)):
+        for key in [k for k in list(cache) if k not in current]:
+            cache.pop(key, None)
 
     vm = psutil.virtual_memory()
     du = psutil.disk_usage(os.environ.get("SystemDrive", "C:") + "\\")
@@ -383,7 +386,22 @@ def collect():
         "health": health.sentinel.summary(),
         "admin": bool(ctypes.windll.shell32.IsUserAnAdmin()),
     }
-    return {"processes": out, "system": system, "time": now}
+    return {"processes": out, "system": system, "time": time.time(), "error": ""}
+
+
+def start_collectors():
+    global _gpu, _ctx
+    _gpu, _ctx = GpuMonitor(), context.Context()
+
+
+def collect_once():
+    try:
+        snap = collect()
+    except Exception as e:  # the last good data stays, with the reason why it no longer changes
+        print("Collection error:", repr(e), file=sys.stderr)
+        snap = {"error": f"{type(e).__name__}: {e}"}
+    with _snap_lock:
+        _snapshot.update(snap)
 
 
 def collect_forever():
@@ -392,12 +410,7 @@ def collect_forever():
         if (bench.bench.status or {}).get("state") == "running":
             time.sleep(1)  # during the benchmark the monitor must not weigh on the measurement
             continue
-        try:
-            snap = collect()
-            with _snap_lock:
-                _snapshot.update(snap)
-        except Exception as e:
-            print("Collection error:", e, file=sys.stderr)
+        collect_once()
         time.sleep(2)
 
 
@@ -482,7 +495,7 @@ def _same_user(client):
     """True if the connection comes from a program of this user: other users of the PC can reach 127.0.0.1 too."""
     try:
         for c in psutil.net_connections("tcp"):
-            if c.pid and c.laddr and c.raddr and tuple(c.laddr) == client[:2] and c.raddr.port == PORT:
+            if c.pid and c.laddr and c.raddr and tuple(c.laddr) == client[:2] and tuple(c.raddr) == (HOST, PORT):
                 p = psutil.Process(c.pid)
                 return p.username() == psutil.Process().username() and p.name().lower() not in _FORWARDERS
     except (psutil.Error, OSError):
@@ -495,7 +508,9 @@ def dashboard_url():
     of the same user and only if the server is not elevated: otherwise any program could ask for the key."""
     key = secrets.token_urlsafe(32)
     with _open_keys_lock:
-        _open_keys[key] = time.time() + 60
+        for old in [k for k, expiry in _open_keys.items() if expiry <= time.monotonic()]:
+            del _open_keys[old]
+        _open_keys[key] = time.monotonic() + 60
     return f"http://{HOST}:{PORT}/open/{key}"
 
 
@@ -505,24 +520,76 @@ def open_dashboard():
 
 def _use_open_key(key):
     with _open_keys_lock:
-        return _open_keys.pop(key, 0) > time.time()
+        return _open_keys.pop(key, float("-inf")) > time.monotonic()
 
 
 class _Declined(Exception):
     pass
 
 
-def _approve(what):
+# Characters that could hide or reorder the text of the dialog: NUL ends it, line breaks push the rest off the screen
+_HIDING = re.compile(r"[\x00-\x1f\x7f-\x9f\u200e\u200f\u2028-\u202e\u2066-\u2069]")
+_SHOWN_LINES, _SHOWN_CHARS = 15, 160
+
+
+def _approve(title, lines=()):
     """With an elevated monitor no UAC prompt appears: each change is confirmed in a dialog that shows what will really happen.
     The session key alone, which a program could read from the browser, is therefore not enough to use administrator rights."""
-    if is_admin() and not confirm(f"The dashboard asks to use administrator rights for:\n\n{what[:1500]}\n\nContinue?"):
+    if not is_admin():
+        return
+    text = [_HIDING.sub("?", str(line)) for line in [title, *lines[:_SHOWN_LINES]]]
+    text = [t if len(t) <= _SHOWN_CHARS else f"{t[:_SHOWN_CHARS // 2]}…{t[-_SHOWN_CHARS // 2:]}" for t in text]
+    if len(lines) > _SHOWN_LINES:
+        text.append(f"…and {len(lines) - _SHOWN_LINES} more, not shown here")
+    if not confirm("The dashboard asks to use administrator rights for:\n\n" + "\n".join(text) + "\n\nContinue?"):
         raise _Declined
+
+
+def _still(approved, current):
+    """The files behind these requests can be edited while the dialog is open: only what was shown may run."""
+    if approved != current:
+        raise _BadRequest(409, "Nothing was changed: the request changed while it was being confirmed. Try again.")
+
+
+def _game_mode_plan(s):
+    return s["apps"] + ["Docker Desktop"] * s["docker"] + ["WSL (all distributions are shut down)"] * s["wsl"], s["force"]
 
 
 class _BadRequest(Exception):
     def __init__(self, code, message):
         super().__init__(message)
         self.code = code
+
+
+_changes = 0  # requests that can change something, being carried out now
+_changes_lock = threading.Lock()
+_closing = False
+
+
+@contextmanager
+def _change():
+    global _changes
+    with _changes_lock:
+        if _closing:
+            raise _BadRequest(503, "Nothing was changed: the monitor is closing.")
+        _changes += 1
+    try:
+        yield
+    finally:
+        with _changes_lock:
+            _changes -= 1
+
+
+def changes_running():
+    return _changes > 0
+
+
+def close_to_changes():
+    """From now on nothing new starts. A change interrupted halfway would stay applied without its entry in the Journal,
+    so whoever closes the monitor waits for changes_running() to become false."""
+    global _closing
+    with _changes_lock:
+        _closing = True
 
 
 class Server(ThreadingHTTPServer):
@@ -584,7 +651,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _handle(self, method):
         try:
-            url = urlparse(self.path)
+            try:
+                url = urlparse(self.path)
+            except ValueError:
+                raise _BadRequest(400, "Invalid request.")
             if not self._allowed(url):
                 self._discard_body()
                 return self._send(403, json.dumps({"ok": False, "message": "Request not allowed."}))
@@ -628,12 +698,13 @@ class Handler(BaseHTTPRequestHandler):
             path = parse_qs(url.query).get("path", [""])[0]
             if path not in _exe_paths:  # only executables of running processes
                 return self._send(404, b"", "image/png")
-            if path not in _icon_cache:
+            png = _icon_cache.get(path, False)
+            if png is False:
                 try:
-                    _icon_cache[path] = icons.extract_png(path)
+                    png = icons.extract_png(path)
                 except Exception:
-                    _icon_cache[path] = None
-            png = _icon_cache[path]
+                    png = None
+                _icon_cache[path] = png
             if png:
                 self.send_response(200)
                 self.send_header("Content-Type", "image/png")
@@ -737,6 +808,10 @@ class Handler(BaseHTTPRequestHandler):
         return value
 
     def _post(self, url):
+        with _change():
+            self._run_post(url)
+
+    def _run_post(self, url):
         q = parse_qs(url.query)
         if url.path == "/api/audit/refresh":
             audit.auditor.refresh_async()
@@ -747,13 +822,16 @@ class Handler(BaseHTTPRequestHandler):
             items = audit.auditor.resolve(uids)
             if not items or None in items:
                 return self._send(200, json.dumps({"results": [{"id": "", "ok": False, "msg": "Nothing was changed: the check-up has changed in the meantime. Refresh it and try again."}]}))
-            _approve("\n".join(actions.describe(i["id"], i["params"]) for i in items))
+            _approve(f"Apply {len(items)} change(s):", [actions.describe(i["id"], i["params"]) for i in items])
             res = actions.run(items)
             audit.auditor.refresh_async()
             return self._send(200, json.dumps({"results": res}))
         if url.path == "/api/journal/undo":
-            _approve("Undo. " + actions.describe_undo(q.get("id", [""])[0]))
-            res = actions.undo(q.get("id", [""])[0])
+            eid = q.get("id", [""])[0]
+            spec = actions.undo_spec(eid)
+            _approve("Undo:", [actions.describe_undo(spec)])
+            _still(spec, actions.undo_spec(eid))
+            res = actions.undo(eid, spec)
             audit.auditor.refresh_async()
             return self._send(200, json.dumps(res))
         if url.path == "/api/journal/note":
@@ -774,14 +852,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, json.dumps({"ok": True}))
         if url.path == "/api/cleanup/run":
             ids = [str(i) for i in self._list(self._body(), "ids")]
-            _approve("Cleanup:\n" + "\n".join(t["title"] for t in cleanup.TARGETS if t["id"] in ids))
+            _approve("Cleanup:", [t["title"] for t in cleanup.TARGETS if t["id"] in ids])
             return self._send(200, json.dumps(cleanup.cleaner.clean(ids)))
         if url.path == "/api/cleanup/open":
             return self._send(200, json.dumps({"ok": cleanup.cleaner.open_folder(q.get("id", [""])[0])}))
         if url.path == "/api/bigfiles/scan":
             try:
                 threshold = int(self._body().get("min", bigfiles.DEFAULT_MIN))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 threshold = bigfiles.DEFAULT_MIN
             return self._send(200, json.dumps(bigfiles.scanner.scan_async(threshold)))
         if url.path == "/api/bigfiles/cancel":
@@ -791,13 +869,17 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/bigfiles/delete":
             b = self._body()
             paths = [str(p) for p in self._list(b, "paths") if isinstance(p, str)]
-            _approve(f"Delete {len(paths)} items:\n" + "\n".join(paths))
-            return self._send(200, json.dumps(bigfiles.scanner.delete(paths, permanent=b.get("permanent") is True)))
+            permanent = b.get("permanent") is True
+            _approve(f"Delete {len(paths)} items" + (" permanently:" if permanent else ":"), paths)
+            return self._send(200, json.dumps(bigfiles.scanner.delete(paths, permanent=permanent)))
         if url.path == "/api/gamemode/settings":
             return self._send(200, json.dumps({"ok": True, "settings": gamemode.save_settings(self._body())}))
         if url.path == "/api/gamemode/on":
-            _approve("Game mode, closes:\n" + "\n".join(gamemode.settings()["apps"]))
-            return self._send(200, json.dumps(gamemode.activate()))
+            chosen = gamemode.settings()
+            plan = _game_mode_plan(chosen)
+            _approve("Game mode, closes" + (" (force: unsaved data is lost):" if plan[1] else ":"), plan[0])
+            _still(chosen, gamemode.settings())
+            return self._send(200, json.dumps(gamemode.activate(chosen)))
         if url.path == "/api/gamemode/off":
             return self._send(200, json.dumps(gamemode.deactivate()))
         if url.path == "/api/bench/run":
@@ -810,7 +892,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, json.dumps({"ok": True}))
         if url.path == "/api/settings/autostart":
             try:
-                return self._send(200, json.dumps({"ok": True, "autostart": tray.set_autostart(bool(self._body().get("enable")))}))
+                return self._send(200, json.dumps({"ok": True, "autostart": tray.set_autostart(self._body().get("enable") is True)}))
             except journal.JournalError as e:
                 return self._send(200, json.dumps({"ok": False, "autostart": tray.autostart_enabled(), "msg": f"Nothing was changed. {e}"}))
         if url.path == "/api/kill":
@@ -853,6 +935,7 @@ def main():
         if "--no-browser" not in sys.argv:
             open_as_user(f"http://{HOST}:{PORT}")
         return
+    start_collectors()
     threading.Thread(target=refresh_services_forever, daemon=True).start()
     threading.Thread(target=collect_forever, daemon=True).start()
     health.start_background()
@@ -862,17 +945,27 @@ def main():
     print(f"PC-control running at http://{HOST}:{PORT}  (Ctrl+C to quit)")
     if "--no-browser" not in sys.argv:
         threading.Timer(1.0, open_dashboard).start()
-    icon = tray.Tray(open_dashboard, health.sentinel, lambda: os._exit(0)) if "--tray" in sys.argv else None
+    icon = tray.Tray(open_dashboard, health.sentinel, lambda: os._exit(0), changes_running, close_to_changes) if "--tray" in sys.argv else None
     if icon and icon.available():
         # The icon must run on the main thread; the server moves to a secondary thread
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        serving = threading.Thread(target=server.serve_forever, daemon=True)
+        serving.start()
         _tray_running = True
-        icon.run()
+        try:
+            icon.run()
+        except Exception as e:  # the dashboard must not disappear because the icon could not be shown
+            print("Icon not available:", repr(e), file=sys.stderr)
+            _tray_running = False
+            serving.join()
         return
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        pass
+        close_to_changes()
+        if changes_running():
+            print("Waiting for the change in progress to finish (Ctrl+C again to quit now)")
+        while changes_running():
+            time.sleep(0.2)
 
 
 if __name__ == "__main__":

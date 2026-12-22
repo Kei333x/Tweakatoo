@@ -8,6 +8,7 @@
 import os
 import sys
 import threading
+import time
 import winreg
 
 import journal
@@ -68,17 +69,20 @@ def _icon_image(alert=False):
 def _toggle_autostart(icon):
     try:
         set_autostart(not autostart_enabled())
-    except journal.JournalError as e:
+    except (journal.JournalError, OSError) as e:
         icon.notify(f"Nothing was changed. {e}"[:250], "PC-control")
 
 
 class Tray:
-    def __init__(self, open_dashboard, sentinel, on_exit):
+    def __init__(self, open_dashboard, sentinel, on_exit, busy=lambda: False, refuse_changes=lambda: None):
         self.open_dashboard = open_dashboard
         self.sentinel = sentinel
         self.on_exit = on_exit
+        self.busy = busy  # True while a change to the system is being carried out
+        self.refuse_changes = refuse_changes
         self.icon = None
         self.alert = False
+        self.closing = False
 
     def available(self):
         try:
@@ -92,7 +96,7 @@ class Tray:
         if not s["ok"]:
             return "Health: event log not readable" if s["error"] else "Health: reading…"
         n = s["since_boot"]
-        return "Health: no critical errors since startup" if not n else f"Health: {n} critical events since startup"
+        return "Health: no critical errors since startup" if not n else f"Health: {n} critical event{'' if n == 1 else 's'} since startup"
 
     def _notify(self, new):
         self.alert = True
@@ -121,6 +125,24 @@ class Tray:
         self.icon.run()
 
     def _quit(self):
-        if self.icon:
-            self.icon.stop()
-        threading.Timer(0.3, self.on_exit).start()
+        if not self.closing:
+            self.closing = True
+            threading.Thread(target=self._exit).start()
+
+    def _exit(self, pause=time.sleep):
+        """Closing halfway through a change would leave it applied but not recorded in the Journal."""
+        self.refuse_changes()
+        if self.busy():
+            try:
+                self.icon.notify("A change is still being carried out: the monitor closes by itself as soon as it ends.", "PC-control")
+            except Exception:
+                pass
+            while self.busy():
+                pause(0.5)
+        try:
+            if self.icon:
+                self.icon.stop()
+        except Exception:
+            pass  # the monitor closes even if the icon cannot be removed
+        pause(0.3)
+        self.on_exit()

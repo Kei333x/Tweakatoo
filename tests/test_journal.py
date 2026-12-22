@@ -178,3 +178,21 @@ def test_autostart_unreadable_journal_changes_nothing(journal, monkeypatch):
     monkeypatch.setattr(tray.winreg, "OpenKey", forbidden)
     with pytest.raises(journal.JournalError):
         tray.set_autostart(True)
+
+
+def test_malformed_entries_do_not_hide_the_others(journal, tmp_path):
+    good = {"id": "a", "ts": 1, "kind": "note", "title": "x"}
+    (tmp_path / "journal.json").write_text(json.dumps([5, {"id": "b"}, {"ts": "x", "id": "c", "kind": "note"}, good]), encoding="utf-8")
+    assert journal.entries() == [good] and journal.get("a") == good and journal.get("b") is None
+    journal.mark_undone("a")
+    assert journal.remove_where(lambda e: e["kind"] == "bench") == 0 and journal.delete("a")
+    assert len(on_disk(journal)) == 3
+
+
+def test_oldest_entries_are_dropped_but_not_notes_nor_changes_to_undo(journal, monkeypatch):
+    monkeypatch.setattr(journal, "MAX_ENTRIES", 4)
+    journal.add("note", "my note")
+    journal.add("action", "to undo", undo={"action": "x", "params": {}})
+    for i in range(5):
+        journal.add("cleanup", str(i))
+    assert [e["title"] for e in on_disk(journal)] == ["my note", "to undo", "3", "4"]

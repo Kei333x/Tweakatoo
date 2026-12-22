@@ -132,7 +132,6 @@ KNOWN = {
     "m365copilot.exe": ("App", "Microsoft 365 Copilot.", "yes"),
     "searchapp.exe": ("System", "Windows Search / Cortana.", "yes"),
     "cortana.exe": ("App", "Cortana, the Windows assistant.", "yes"),
-    "smss": ("System", "Session Manager Subsystem.", "no"),
     "sppsvc.exe": ("Service", "Software Protection: manages Windows activation and licensing.", "caution"),
     "aggregatorhost.exe": ("System", "Windows component that aggregates system telemetry and diagnostic data.", "caution"),
     "unsecapp.exe": ("System", "Receives asynchronous WMI callbacks on behalf of other programs.", "caution"),
@@ -305,11 +304,11 @@ CATEGORY_BY_PATH = [
     ("/windows/system32/", "System"),
     ("/windows/syswow64/", "System"),
     ("/windows/systemapps/", "System"),
-    ("/windows/", "System"),
     ("/windowsapps/", "App"),
     ("/program files", "App"),
     ("/programdata/", "App"),
     ("/appdata/", "App"),
+    ("/windows/", "System"),  # last: applications have folders called "Windows" too
 ]
 
 # Processes that should live ONLY in System32: finding them elsewhere may be a sign of malware.

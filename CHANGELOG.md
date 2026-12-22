@@ -9,7 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - MIT license (`LICENSE`); the files created by `build_standalone.py` contain its text and `dist\README.txt` warns that the report contains PC data. A table of dependency licenses in the README.
 - `dist\CrashAnalyzer-Quick-EN.bat`, created by `build_standalone.py` together with `CrashAnalyzer.bat`: a portable version that starts without a menu, runs the quick analysis and writes the report in English.
 - README: the `--tray` option among the terminal commands.
-- Automated tests for the Journal, the event log, the local server, the actions and the deletions: pytest in `tests\`, Pester in `tests\ps\`.
+- Automated tests for every Python module, the page and Crash Analyzer: pytest in `tests\`, Pester in `tests\ps\`.
 
 ### Security
 - Session key: every API request must carry a key created at each start and written only in the dashboard page. Icons and report files use a separate, weaker key. The page receives the key only if it is opened by a program of the same Windows user, not by other users, containers or virtual machines. When the monitor runs as administrator, it takes a single-use address opened by the monitor or by its icon, and each change is also confirmed in a Windows dialog that shows what will be done.
@@ -22,9 +22,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Crash Analyzer, also in the single-file version, creates the report in a folder that other programs cannot change and copies it to its destination without administrator rights. WinDbg no longer loads extensions from the user's profile. With the monitor running as administrator, the Journal, the settings and the benchmarks are written, and temporary files deleted, without those rights too.
 - With the monitor running as administrator, the browser and the apps reopened by game mode start without those rights, and the cleanups of development tools and Docker and the deletion of large files and leftovers are not available.
 - Game mode accepts only program names without wildcards and reopens only the programs it closed. The "Open" button opens only Windows pages. Windows tools are started with their full path.
+- Undoing a change to UAC or Remote Desktop always asks for a separate confirmation: an edited Journal file could skip it. Undoing the firewall, Defender or SMB1 fixes only turns off what was really off before.
+- With the monitor running as administrator, the confirmation dialog can no longer hide part of what will run, shows permanent deletions and everything game mode closes, and the request is refused if it changes while the dialog is open. Undoing power, network adapter, WSL and service changes shows the values that will be written.
+- Cleanup: with `%TEMP%` set to a whole drive or to the user's folder, "User temporary files" would have emptied it: that setting is now ignored. The Docker cleanup refuses to work when Docker is connected to another computer.
+- A process with a system name that runs from a folder that only looks like `System32` is now reported.
 - Only one monitor can listen on the port; malformed or oversized requests are refused.
 
 ### Changed
+- One change or undo at a time, and scripts with administrator rights have a time limit.
+- The Journal keeps up to 5000 entries: notes and changes that can still be undone are never dropped.
+- "Left unused": only files in the real temporary folders of Windows can be deleted; a folder just called `Temp` and generic `.tmp` files are only shown. Interrupted browser downloads are offered after 7 days instead of one; torrent and aria2 downloads, which can be resumed, are never offered. A `.dmp` file is offered only if it really is a crash dump.
+- Crash Analyzer: chkdsk, DISM and SFC have time limits and are marked "not run" without administrator rights, instead of "errors found". The report lists what could not be read and says when it was made without administrator rights. `-Days` accepts up to 3650.
+- Dashboard: nothing is requested while the page is hidden, sections that are not visible are not redrawn, and a notice appears when the data may be out of date.
 - Crash Analyzer: run as administrator, it keeps the debug symbols for WinDbg in `C:\Program Files\PC-control-work\symbols` instead of `C:\symbols`; Crash Analyzer no longer uses the old folder. New `-WorkDir` parameter, used by the dashboard.
 - API (incompatible with earlier scripts): every request needs the session key. `POST /api/actions/run` takes `{"uids":[…]}` and `POST /api/kill` takes `{"pid":…,"name":…,"started":…}`.
 - The whole project is now in English: interface, messages, documentation and code comments. The launchers are renamed to `Start Monitor.bat` and `Start as administrator.bat` (formerly `Avvia Monitor.bat` and `Avvia come amministratore.bat`). Crash Analyzer reports stay available in Italian and English; entries already in the Journal keep the language they were written in.
@@ -33,6 +42,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - ROADMAP: the next version is 2.2 (2.1 is already out); added the technical improvements that emerged from the review.
 
 ### Fixed
+- Reading the processes used about one CPU core all the time on PCs with many processes: one reading took over 10 seconds of CPU with 800 processes, now less than 0.1.
+- A process that reuses the PID of an ended one no longer shows the name, path and usage of the old one. If the processes cannot be read, the dashboard says so instead of showing old data.
+- A change that fails halfway, times out or is interrupted can now be undone from the Journal. Undo restores the original registry type, the power plan that was changed and the default power mode, and reports what it could not restore.
+- Undoing `.wslconfig` no longer deletes edits made afterwards.
+- Game mode writes down each app before closing it, so it can reopen them even after an interruption, and reports the real result for Docker and WSL.
+- "Exit" and `Ctrl+C` wait for a change in progress, so it is always recorded. The dashboard stays available if the notification-area icon fails.
+- Large files: an item that changed after the search is no longer deleted, and one that no longer fits in the Recycle Bin is refused instead of being destroyed. Files moved to the Recycle Bin no longer count as freed space.
+- Cleanup: the age of temporary files is checked file by file, so recent files inside old folders stay. Failures of DISM, Docker, the Recycle Bin and disk compaction are reported. The Windows Update cleanup puts the services back as they were.
+- PC check-up: what could not be read is shown as such, not as fine or as a problem. A third-party antivirus that is off or expired is no longer shown as fine. Fewer false "missing program" warnings. A failed check-up is not restarted in a loop.
+- Crash Analyzer: the PCIe, WHEA and WinDbg sections appear in the dashboard with a single row too, also in reports already saved. Stop codes such as `0xC000021A` no longer abort the analysis. An event log that cannot be read is tried again.
+- Crash Analyzer: stopping a full analysis also closes its programs and removes the disk test file; a second analysis cannot start while the first is stopping. `CrashAnalyzer.bat` works with the Server service turned off and keeps its parameters.
+- Sentinel: a blue screen is counted and notified once, not twice.
+- Dashboard: usable from the keyboard (process list, headers, tabs, details, dialogs), with better contrast and status announcements for screen readers. Confirmations start on "Cancel" and close with Esc, a double click no longer sends a change twice, and server errors are shown.
+- Benchmark: a failed disk test reports an error instead of impossible speeds; results are saved atomically.
+- Network test: a single lost packet no longer means "unstable"; blocked pings and IPv6-only connections get the right message. GPU usage no longer drops to zero every 30 seconds.
 - Journal: if `data\journal.json` cannot be read it is no longer treated as empty and overwritten, which erased every entry and its undo. A file locked for a moment is read again, a damaged one is set aside as `journal.corrupt-<date>.json` and reported in the Journal tab, and while the Journal cannot be read or written the Optimization tab and automatic startup change nothing. Entries are now flushed to disk before the old file is replaced.
 - Sentinel: if the Windows event log cannot be read, the dashboard and the notification-area icon say so instead of showing "no critical errors". The last valid counts are kept and old events are not notified again.
 - Crash Analyzer: an event log that cannot be read is now reported as a high-severity finding, instead of "No unexpected shutdowns logged".

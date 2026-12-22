@@ -12,6 +12,8 @@ from ctypes import wintypes
 
 from winsafe import CREATE_NO_WINDOW, POWERSHELL, PS_SAFE_ENV
 
+SIGNATURE_RETRY = 300  # seconds
+
 # ---------------------------------------------------------------- open windows
 
 _user32 = ctypes.WinDLL("user32")
@@ -108,6 +110,7 @@ class Context:
         self.gpus = []           # [{name, ram}]
         self.signatures = {}     # path -> {"status", "signer"}
         self._pending = set()
+        self._failed = {}         # path -> when the signature check failed
         self._lock = threading.Lock()
         threading.Thread(target=self._startup_info, daemon=True).start()
         threading.Thread(target=self._signature_worker, daemon=True).start()
@@ -129,7 +132,7 @@ class Context:
             time.sleep(120)
 
     def request_signature(self, path):
-        if path and path not in self.signatures:
+        if path and path not in self.signatures and time.time() - self._failed.get(path, 0) >= SIGNATURE_RETRY:
             with self._lock:
                 self._pending.add(path)
 
@@ -154,8 +157,8 @@ class Context:
                     self.signatures[r["path"]] = {"status": r.get("status", ""),
                                                   "signer": m.group(1).strip('"') if m else ""}
             except Exception:
-                for p in batch:
-                    self.signatures[p] = {"status": "Unknown", "signer": ""}
+                for p in batch:  # not stored: it has not been checked, so it is asked again later
+                    self._failed[p] = time.time()
 
 
 # ---------------------------------------------------------------- role of subprocesses

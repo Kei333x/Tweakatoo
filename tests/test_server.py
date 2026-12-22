@@ -89,8 +89,8 @@ def test_elevated_page_gives_the_key_only_to_a_single_use_address(server, monkey
 def test_expired_open_address_gives_no_key(server, monkeypatch):
     monkeypatch.setattr(monitor, "is_admin", lambda: True)
     path = monitor.dashboard_url().split(str(monitor.PORT))[1]
-    now = monitor.time.time()
-    monkeypatch.setattr(monitor.time, "time", lambda: now + 61)
+    now = monitor.time.monotonic()
+    monkeypatch.setattr(monitor.time, "monotonic", lambda: now + 61)
     assert monitor.TOKEN.encode() not in call("GET", path, key=None)[2]
 
 

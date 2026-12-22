@@ -3,11 +3,15 @@ records everything in the journal and knows how to go back (Undo from the Journa
 
 Actions that touch HKLM, services, network adapters or the firewall require administrator rights:
 several actions together go through a single UAC prompt.
+
+Each block calls Save with the previous values before it changes anything: if a later step fails, or the script is
+interrupted, what was already changed can still be undone.
 """
 import ipaddress
 import json
 import os
 import re
+import threading
 
 import journal
 import runner
@@ -16,16 +20,17 @@ from winsafe import as_user, open_as_user, system_exe
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 _PRELUDE = r"""
-function PV($sub, $set) { $o = (powercfg /q SCHEME_CURRENT $sub $set 2>$null) -join "`n"; $m = [regex]::Matches($o, '0x([0-9a-fA-F]{8})'); if ($m.Count -ge 2) { [ordered]@{ ac = [Convert]::ToInt64($m[$m.Count - 2].Groups[1].Value, 16); dc = [Convert]::ToInt64($m[$m.Count - 1].Groups[1].Value, 16) } } }
+function PV($sch, $sub, $set) { $o = (powercfg /qh $sch $sub $set 2>$null) -join "`n"; $m = [regex]::Matches($o, '0x([0-9a-fA-F]{8})'); if ($m.Count -lt 2) { throw "Power setting not readable: $sub $set" }; [ordered]@{ ac = [Convert]::ToInt64($m[$m.Count - 2].Groups[1].Value, 16); dc = [Convert]::ToInt64($m[$m.Count - 1].Groups[1].Value, 16) } }
+function ActiveScheme { $s = (powercfg /getactivescheme) -join ' '; if ($s -notmatch '([0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})') { throw 'Active power plan not readable' }; $matches[1] }
+function Save($before) { $r.before = $before; Save-Results }
 function Native($exe, [string[]]$a) { $o = & $exe @a 2>&1; if ($LASTEXITCODE -ne 0) { throw "$exe $($a -join ' '): $o" } }
 $ApprPath = @{ 'HKCU' = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'; 'HKLM' = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'; 'HKLM32' = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32' }
 $ApprFolder = @{ 'HKCU' = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder'; 'HKLM' = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder' }
 function ApprKey($i) { if ($i.folder) { $ApprFolder[($i.scope -replace '32', '')] } else { $ApprPath[$i.scope] } }
-function GetHex($k, $n) { $it = Get-Item -LiteralPath $k -ErrorAction SilentlyContinue; if ($it) { $b = $it.GetValue($n); if ($b -is [byte[]]) { return ($b | ForEach-Object { $_.ToString('x2') }) -join '' } }; $null }
+function GetHex($k, $n) { $g = RegGet $k $n 'Binary'; if ($g.exists) { return ($g.value | ForEach-Object { $_.ToString('x2') }) -join '' }; $null }
 function SetHex($k, $n, $hex) {
-  if (-not (Test-Path -LiteralPath $k)) { New-Item -Path $k -Force | Out-Null }
-  if (-not $hex) { Remove-ItemProperty -LiteralPath $k -Name $n -ErrorAction SilentlyContinue }
-  else { $b = [byte[]]@(for ($j = 0; $j -lt $hex.Length; $j += 2) { [Convert]::ToByte($hex.Substring($j, 2), 16) }); Set-ItemProperty -LiteralPath $k -Name $n -Value $b -Type Binary }
+  if (-not $hex) { RegDel $k $n }
+  else { $b = [byte[]]@(for ($j = 0; $j -lt $hex.Length; $j += 2) { [Convert]::ToByte($hex.Substring($j, 2), 16) }); RegSet $k $n 'Binary' $b }
 }
 function Confirm-Risk($what) {
   # Shown by the elevated script itself: the Journal is a file, its title could hide what the undo really does
@@ -33,109 +38,148 @@ function Confirm-Risk($what) {
   $text = "PC-control is about to $what. This lowers the protection of this PC.`n`nContinue only if you asked for exactly this."
   if ([Windows.Forms.MessageBox]::Show($text, 'PC-control', 'YesNo', 'Warning', 'Button2', 'DefaultDesktopOnly') -ne 'Yes') { throw 'Cancelled: nothing was changed.' }
 }
-function RegGet($p, $n) { try { $v = (Get-ItemProperty -LiteralPath $p -Name $n -ErrorAction Stop).$n; [ordered]@{ exists = $true; value = $v } } catch { [ordered]@{ exists = $false; value = $null } } }
-function RegSet($p, $n, $type, $v) { if (-not (Test-Path -LiteralPath $p)) { New-Item -Path $p -Force | Out-Null }; New-ItemProperty -LiteralPath $p -Name $n -PropertyType $type -Value $v -Force | Out-Null }
+function RegGet($p, $n, [string[]]$types = @('DWord', 'QWord', 'String', 'ExpandString')) {
+  # Only a missing key or value counts as "did not exist": if it cannot be read, or not put back as it was, nothing is changed
+  $none = [ordered]@{ exists = $false; type = $null; value = $null }
+  try { $k = Get-Item -LiteralPath $p -ErrorAction Stop } catch [Management.Automation.ItemNotFoundException] { return $none }
+  if ($k.GetValueNames() -notcontains $n) { return $none }
+  $type = "$($k.GetValueKind($n))"; if ($type -notin $types) { throw "$p\${n}: unexpected type ($type), left as it is" }
+  $v = $k.GetValue($n, $null, 'DoNotExpandEnvironmentNames')
+  if ($type -eq 'DWord') { $v = [BitConverter]::ToUInt32([BitConverter]::GetBytes([int]$v), 0) } elseif ($type -eq 'QWord') { $v = [BitConverter]::ToUInt64([BitConverter]::GetBytes([long]$v), 0) }
+  [ordered]@{ exists = $true; type = $type; value = $v }
+}
+function RegSet($p, $n, $type, $v) {
+  if (-not (Test-Path -LiteralPath $p)) { New-Item -Path $p -Force | Out-Null }
+  if ($type -eq 'DWord') { $v = [BitConverter]::ToInt32([BitConverter]::GetBytes([uint32]$v), 0) } elseif ($type -eq 'QWord') { $v = [BitConverter]::ToInt64([BitConverter]::GetBytes([uint64]$v), 0) }
+  New-ItemProperty -LiteralPath $p -Name $n -PropertyType $type -Value $v -Force | Out-Null
+}
+function RegDel($p, $n) { if ((Test-Path -LiteralPath $p) -and (Get-Item -LiteralPath $p).GetValueNames() -contains $n) { Remove-ItemProperty -LiteralPath $p -Name $n } }
+function Each($items, $do) {
+  # Undo: one item that cannot be restored must not stop the others
+  $bad = @(); foreach ($i in @($items)) { try { & $do $i } catch { $bad += "$_" } }
+  if ($bad.Count) { throw ($bad -join '; ') }
+}
 """
 
-# PowerShell code of each action: receives $P (parameters) and fills in $r (before, after, msg)
+# PowerShell code of each action: receives $P (parameters), calls Save before the first change, sets $r.changed after it
+# (only needed where a later step can fail) and fills in $r (after, msg)
 PS = {
     "power.plan": r"""
-$s = (powercfg /getactivescheme) -join ' '; if ($s -match '([0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})') { $r.before = $matches[1] }
 $r.overlay = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes' -ErrorAction SilentlyContinue).ActiveOverlayAcPowerScheme
+Save (ActiveScheme)
 Native powercfg @('/setactive', '381b4222-f694-41f0-9685-ff5bb260df2e')
 try { powercfg /overlaysetactive ded574b5-45a0-4f42-8737-46345c09c238 2>$null | Out-Null } catch {}
 $r.after = '381b4222-f694-41f0-9685-ff5bb260df2e'
 """,
     "power.restore": r"""
 Native powercfg @('/setactive', $P.scheme)
-if ($P.overlay) { try { powercfg /overlaysetactive $P.overlay 2>$null | Out-Null } catch {} }
+# No overlay recorded: Windows was using the default one, whose identifier is all zeros
+$overlay = $(if ($P.overlay) { $P.overlay } else { '00000000-0000-0000-0000-000000000000' })
+try { powercfg /overlaysetactive $overlay 2>$null | Out-Null } catch {}
 """,
     "power.settings": r"""
-$b = @()
+$active = ActiveScheme; $sch = $(if ($P.scheme) { $P.scheme } else { $active }); $r.scheme = $sch
+$b = @(foreach ($i in @($P.items)) { $cur = PV $sch $i.sub $i.set; [ordered]@{ sub = $i.sub; set = $i.set; ac = $(if ($null -ne $i.ac) { $cur.ac } else { $null }); dc = $(if ($null -ne $i.dc) { $cur.dc } else { $null }) } })
+Save $b
 foreach ($i in @($P.items)) {
-  $cur = PV $i.sub $i.set
-  $b += [ordered]@{ sub = $i.sub; set = $i.set; ac = $cur.ac; dc = $(if ($null -ne $i.dc) { $cur.dc } else { $null }) }
-  if ($null -ne $i.ac) { Native powercfg @('/setacvalueindex', 'SCHEME_CURRENT', $i.sub, $i.set, "$($i.ac)") }
-  if ($null -ne $i.dc) { Native powercfg @('/setdcvalueindex', 'SCHEME_CURRENT', $i.sub, $i.set, "$($i.dc)") }
+  if ($null -ne $i.ac) { Native powercfg @('/setacvalueindex', $sch, $i.sub, $i.set, "$($i.ac)"); $r.changed = $true }
+  if ($null -ne $i.dc) { Native powercfg @('/setdcvalueindex', $sch, $i.sub, $i.set, "$($i.dc)"); $r.changed = $true }
 }
-Native powercfg @('/setactive', 'SCHEME_CURRENT')
-$r.before = $b; $r.after = $P.items
+if ($sch -eq $active) { Native powercfg @('/setactive', $sch) }
+$r.after = $P.items
 """,
     "reg.set": r"""
-$b = @()
-foreach ($i in @($P.items)) { $g = RegGet $i.path $i.name; $b += [ordered]@{ path = $i.path; name = $i.name; type = $i.type; exists = $g.exists; value = $g.value }; RegSet $i.path $i.name $i.type $i.value }
-$r.before = $b
+$b = @(foreach ($i in @($P.items)) { $g = RegGet $i.path $i.name; [ordered]@{ path = $i.path; name = $i.name; type = $(if ($g.exists) { $g.type } else { $i.type }); exists = $g.exists; value = $g.value } })
+Save $b
+foreach ($i in @($P.items)) { RegSet $i.path $i.name $i.type $i.value; $r.changed = $true }
 """,
     "reg.restore": r"""
 foreach ($i in @($P.items)) {
-  if ($i.name -eq 'EnableLUA' -and "$($i.value)" -ne '1') { Confirm-Risk 'turn off UAC, the Windows permission prompt' }
-  if ($i.name -eq 'fDenyTSConnections' -and "$($i.value)" -ne '1') { Confirm-Risk 'allow Remote Desktop connections' }
+  $on = $i.exists -and $i.type -eq 'DWord' -and "$($i.value)" -eq '1'
+  if ($i.name -eq 'EnableLUA' -and -not $on) { Confirm-Risk 'turn off UAC, the Windows permission prompt' }
+  if ($i.name -eq 'fDenyTSConnections' -and -not $on) { Confirm-Risk 'allow Remote Desktop connections' }
 }
-foreach ($i in @($P.items)) { if ($i.exists) { RegSet $i.path $i.name $i.type $i.value } else { Remove-ItemProperty -LiteralPath $i.path -Name $i.name -ErrorAction SilentlyContinue } }
+Each $P.items { param($i) if ($i.exists) { RegSet $i.path $i.name $i.type $i.value } else { RegDel $i.path $i.name } }
 """,
     "startup.toggle": r"""
-$k = ApprKey $P; $r.before = @([ordered]@{ scope = $P.scope; name = $P.name; folder = [bool]$P.folder; hex = (GetHex $k $P.name) })
-if ($P.enable) { $hex = '020000000000000000000000' } else { $hex = '03000000' + ((([BitConverter]::GetBytes((Get-Date).ToFileTime())) | ForEach-Object { $_.ToString('x2') }) -join '') }
-SetHex $k $P.name $hex; $r.after = $hex
+$k = ApprKey $P; $old = GetHex $k $P.name
+if ([bool]$P.enable -eq (-not $old -or [Convert]::ToInt32($old.Substring(0, 2), 16) % 2 -eq 0)) { $r.msg = 'It was already like this: nothing was changed.' }
+else {
+  Save @([ordered]@{ scope = $P.scope; name = $P.name; folder = [bool]$P.folder; hex = $old })
+  if ($P.enable) { $hex = '020000000000000000000000' } else { $hex = '03000000' + ((([BitConverter]::GetBytes((Get-Date).ToFileTime())) | ForEach-Object { $_.ToString('x2') }) -join '') }
+  SetHex $k $P.name $hex; $r.after = $hex
+}
 """,
     "startup.orphans": r"""
-$b = @(); foreach ($i in @($P.items)) { $k = ApprKey $i; $b += [ordered]@{ scope = $i.scope; name = $i.name; folder = [bool]$i.folder; hex = (GetHex $k $i.name) }; SetHex $k $i.name $null }
-$r.before = $b
+$b = @(foreach ($i in @($P.items)) { [ordered]@{ scope = $i.scope; name = $i.name; folder = [bool]$i.folder; hex = (GetHex (ApprKey $i) $i.name) } })
+Save $b
+foreach ($i in @($P.items)) { SetHex (ApprKey $i) $i.name $null; $r.changed = $true }
 """,
     "startup.restore": r"""
-foreach ($i in @($P.items)) { SetHex (ApprKey $i) $i.name $i.hex }
+Each $P.items { param($i) SetHex (ApprKey $i) $i.name $i.hex }
 """,
     "svc.start": r"""
 $s = Get-CimInstance Win32_Service -Filter "Name='$($P.name)'"; if (-not $s) { throw "Service $($P.name) not found" }
-$r.before = [ordered]@{ start = $(if ($s.StartMode -eq 'Auto') { if ($s.DelayedAutoStart) { 'delayed-auto' } else { 'auto' } } elseif ($s.StartMode -eq 'Manual') { 'demand' } else { 'disabled' }); state = "$($s.State)" }
-Native sc.exe @('config', $P.name, 'start=', $P.start)
-if ($P.start -in 'auto', 'delayed-auto' -and -not ($P.state -eq 'Stopped')) { Start-Service -Name $P.name -ErrorAction SilentlyContinue }
-if ($P.start -eq 'disabled' -or $P.state -eq 'Stopped') { Stop-Service -Name $P.name -Force -ErrorAction SilentlyContinue }
+Save ([ordered]@{ start = $(if ($s.StartMode -eq 'Auto') { if ($s.DelayedAutoStart) { 'delayed-auto' } else { 'auto' } } elseif ($s.StartMode -eq 'Manual') { 'demand' } else { 'disabled' }); state = "$($s.State)" })
+Native sc.exe @('config', $P.name, 'start=', $P.start); $r.changed = $true
+if ($P.start -in 'auto', 'delayed-auto' -and -not ($P.state -eq 'Stopped')) { try { Start-Service -Name $P.name } catch { $r.msg = "Startup type changed, but the service did not start: $_" } }
+if ($P.start -eq 'disabled' -or $P.state -eq 'Stopped') { try { Stop-Service -Name $P.name -Force } catch { $r.msg = "Startup type changed, but the service did not stop: $_" } }
 """,
     "nic.power": r"""
 $b = [ordered]@{ kw = [ordered]@{}; allowOff = $null; pnpCap = $null }
 foreach ($k in @($P.keywords)) {
   $pp = Get-NetAdapterAdvancedProperty -Name $P.name -RegistryKeyword $k -AllProperties -ErrorAction SilentlyContinue
-  if ($pp) { $b.kw[$k] = "$($pp.RegistryValue)"; Set-NetAdapterAdvancedProperty -Name $P.name -RegistryKeyword $k -RegistryValue 0 -NoRestart }
+  if ($pp) { $b.kw[$k] = "$($pp.RegistryValue)" }
 }
-$m = Get-CimInstance -Namespace root\wmi -ClassName MSPower_DeviceEnable | Where-Object { $_.InstanceName -like "$($P.pnp)*" } | Select-Object -First 1
-if ($m) { $b.allowOff = [bool]$m.Enable; if ($m.Enable) { $m | Set-CimInstance -Property @{ Enable = $false } } }
-if ($P.classKey) { $ck = "HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}\$($P.classKey)"; $b.pnpCap = RegGet $ck 'PnPCapabilities'; RegSet $ck 'PnPCapabilities' 'DWord' 24 }
-Restart-NetAdapter -Name $P.name
-$r.before = $b
+$m = Get-CimInstance -Namespace root\wmi -ClassName MSPower_DeviceEnable -ErrorAction SilentlyContinue | Where-Object { $_.InstanceName -like "$($P.pnp)*" } | Select-Object -First 1
+if ($m) { $b.allowOff = [bool]$m.Enable }
+if ($P.classKey) { $ck = "HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}\$($P.classKey)"; $b.pnpCap = RegGet $ck 'PnPCapabilities' 'DWord' }
+Save $b
+foreach ($k in @($b.kw.Keys)) { Set-NetAdapterAdvancedProperty -Name $P.name -RegistryKeyword $k -RegistryValue 0 -NoRestart; $r.changed = $true }
+if ($b.allowOff) { $m | Set-CimInstance -Property @{ Enable = $false }; $r.changed = $true }
+if ($P.classKey) { RegSet $ck 'PnPCapabilities' 'DWord' 24; $r.changed = $true }
+try { Restart-NetAdapter -Name $P.name } catch { $r.msg = "Settings changed, but the adapter did not restart: they take effect after restarting the PC. $_" }
 """,
     "nic.restore": r"""
 $b = $P.before
-foreach ($k in $b.kw.PSObject.Properties) { Set-NetAdapterAdvancedProperty -Name $P.name -RegistryKeyword $k.Name -RegistryValue $k.Value -NoRestart }
-if ($null -ne $b.allowOff) { Get-CimInstance -Namespace root\wmi -ClassName MSPower_DeviceEnable | Where-Object { $_.InstanceName -like "$($P.pnp)*" } | Select-Object -First 1 | Set-CimInstance -Property @{ Enable = [bool]$b.allowOff } }
-if ($P.classKey -and $b.pnpCap) { $ck = "HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}\$($P.classKey)"; if ($b.pnpCap.exists) { RegSet $ck 'PnPCapabilities' 'DWord' $b.pnpCap.value } else { Remove-ItemProperty -LiteralPath $ck -Name 'PnPCapabilities' -ErrorAction SilentlyContinue } }
-Restart-NetAdapter -Name $P.name
+$steps = @(foreach ($k in @($b.kw.PSObject.Properties)) { @{ kw = $k.Name; value = $k.Value } })
+if ($null -ne $b.allowOff) { $steps += @{ power = [bool]$b.allowOff } }
+if ($P.classKey -and $b.pnpCap) { $steps += @{ cap = $b.pnpCap } }
+Each $steps { param($s)
+  if ($s.kw) { Set-NetAdapterAdvancedProperty -Name $P.name -RegistryKeyword $s.kw -RegistryValue $s.value -NoRestart }
+  elseif ($s.cap) { $ck = "HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}\$($P.classKey)"; if ($s.cap.exists) { RegSet $ck 'PnPCapabilities' 'DWord' $s.cap.value } else { RegDel $ck 'PnPCapabilities' } }
+  else { Get-CimInstance -Namespace root\wmi -ClassName MSPower_DeviceEnable | Where-Object { $_.InstanceName -like "$($P.pnp)*" } | Select-Object -First 1 | Set-CimInstance -Property @{ Enable = $s.power } }
+}
+try { Restart-NetAdapter -Name $P.name } catch { $r.msg = "Settings restored, but the adapter did not restart: they take effect after restarting the PC. $_" }
 """,
     "dns.doh": r"""
-$b = @()
-foreach ($ip in @($P.servers)) { $k = "HKLM:\SYSTEM\CurrentControlSet\Services\Dnscache\InterfaceSpecificParameters\$($P.guid)\DohInterfaceSettings\Doh\$ip"; $g = RegGet $k 'DohFlags'; $b += [ordered]@{ path = $k; name = 'DohFlags'; type = 'QWord'; exists = $g.exists; value = $g.value }; RegSet $k 'DohFlags' 'QWord' 1 }
-Clear-DnsClientCache; $r.before = $b
+$b = @(foreach ($ip in @($P.servers)) { $k = "HKLM:\SYSTEM\CurrentControlSet\Services\Dnscache\InterfaceSpecificParameters\$($P.guid)\DohInterfaceSettings\Doh\$ip"; $g = RegGet $k 'DohFlags' @('DWord', 'QWord'); [ordered]@{ path = $k; name = 'DohFlags'; type = $(if ($g.exists) { $g.type } else { 'QWord' }); exists = $g.exists; value = $g.value } })
+Save $b
+foreach ($i in $b) { RegSet $i.path 'DohFlags' 'QWord' 1; $r.changed = $true }
+try { Clear-DnsClientCache } catch {}
 """,
     "fw.on": r"""
-$r.before = @($P.profiles); Set-NetFirewallProfile -Profile @($P.profiles) -Enabled True
+$off = @(Get-NetFirewallProfile -Profile @($P.profiles) | Where-Object { "$($_.Enabled)" -ne 'True' } | ForEach-Object { "$($_.Name)" })
+if ($off.Count) { Save $off; $r.changed = $true; Set-NetFirewallProfile -Profile $off -Enabled True } else { $r.msg = 'It was already like this: nothing was changed.' }
 """,
     "fw.restore": r"""
 Confirm-Risk "turn off the Windows firewall ($($P.profiles -join ', '))"
 Set-NetFirewallProfile -Profile @($P.profiles) -Enabled False
 """,
     "defender.rt": r"""
-Set-MpPreference -DisableRealtimeMonitoring $false
+if ((Get-MpPreference).DisableRealtimeMonitoring) { Save $true; Set-MpPreference -DisableRealtimeMonitoring $false } else { $r.msg = 'It was already like this: nothing was changed.' }
 """,
     "defender.rt.off": r"""
 Confirm-Risk 'turn off the real-time protection of Microsoft Defender'
 Set-MpPreference -DisableRealtimeMonitoring $true
 """,
     "smb1.off": r"""
-Disable-WindowsOptionalFeature -Online -FeatureName SMB1Protocol -NoRestart | Out-Null
+$on = @(Get-WindowsOptionalFeature -Online | Where-Object { $_.FeatureName -like 'SMB1Protocol*' -and "$($_.State)" -like 'Enable*' } | ForEach-Object { "$($_.FeatureName)" })
+if ($on.Count) { Save $on; Disable-WindowsOptionalFeature -Online -FeatureName SMB1Protocol -NoRestart | Out-Null } else { $r.msg = 'It was already like this: nothing was changed.' }
 """,
     "smb1.on": r"""
 Confirm-Risk 'turn on SMB1, an old and insecure file sharing protocol'
-Enable-WindowsOptionalFeature -Online -FeatureName SMB1Protocol -All -NoRestart | Out-Null
+Enable-WindowsOptionalFeature -Online -FeatureName $(if ($P.features) { @($P.features) } else { 'SMB1Protocol' }) -All -NoRestart | Out-Null
 """,
 }
 
@@ -164,7 +208,7 @@ def _undo_spec(aid, params, res):
     if aid == "power.plan" and b:
         return {"action": "power.restore", "params": {"scheme": b, "overlay": res.get("overlay")}}
     if aid == "power.settings" and b:
-        return {"action": "power.settings", "params": {"items": b if isinstance(b, list) else [b], "label": params.get("label", "")}}
+        return {"action": "power.settings", "params": {"items": b if isinstance(b, list) else [b], "label": params.get("label", ""), "scheme": res.get("scheme")}}
     if aid in ("reg.set", "dns.doh") and b is not None:
         return {"action": "reg.restore", "params": {"items": b if isinstance(b, list) else [b]}}
     if aid in ("startup.toggle", "startup.orphans") and b is not None:
@@ -173,15 +217,25 @@ def _undo_spec(aid, params, res):
         return {"action": "svc.start", "params": {"name": params["name"], "start": b["start"], "state": b.get("state")}}
     if aid == "nic.power" and b:
         return {"action": "nic.restore", "params": {"name": params["name"], "pnp": params["pnp"], "classKey": params.get("classKey"), "before": b}}
-    if aid == "fw.on":
-        return {"action": "fw.restore", "params": {"profiles": params.get("profiles") or []}}
-    if aid == "defender.rt":
+    if aid == "fw.on" and b:
+        return {"action": "fw.restore", "params": {"profiles": b if isinstance(b, list) else [b]}}
+    if aid == "defender.rt" and b:
         return {"action": "defender.rt.off", "params": {}}
-    if aid == "smb1.off":
-        return {"action": "smb1.on", "params": {}}
+    if aid == "smb1.off" and b:
+        return {"action": "smb1.on", "params": {"features": b if isinstance(b, list) else [b]}}
     if aid == "wsl.config":
-        return {"action": "wsl.restore", "params": {"content": res.get("before")}}
+        return {"action": "wsl.restore", "params": {"content": res.get("before"), "written": res.get("after")}}
     return None
+
+
+def _safe_undo_spec(aid, params, res):
+    """None if nothing was changed. The change has already been made here: no error may keep it out of the Journal."""
+    if not res.get("ok") and not res.get("changed"):
+        return None
+    try:
+        return _undo_spec(aid, params, res)
+    except Exception:
+        return None
 
 
 def needs_admin(aid, params):
@@ -284,6 +338,7 @@ def _validate(aid, p):
         _need(_matches(_GUID, p.get("scheme")) and (not p.get("overlay") or _matches(_GUID, p["overlay"])))
     elif aid == "power.settings":
         for i in _list(p):
+            _need(not p.get("scheme") or _matches(_GUID, p["scheme"]))
             _need((i.get("sub"), i.get("set")) in POWER_ALLOWED and all(i.get(k) is None or _number(i[k]) for k in ("ac", "dc")))
     elif aid == "reg.set":
         for i in _list(p):
@@ -296,7 +351,10 @@ def _validate(aid, p):
                 _need(i["name"] == "DohFlags")
             else:
                 _need((i["path"].lower(), i["name"].lower()) in REG_ALLOWED)
-            _need(i.get("type") in ("DWord", "QWord") and (not i.get("exists") or _number(i.get("value"))))
+            _need(isinstance(i.get("exists"), bool))  # for PowerShell an empty object is true, for Python it is false
+            text = not doh and i.get("type") in ("String", "ExpandString")
+            _need(text or i.get("type") in ("DWord", "QWord"))
+            _need(not i.get("exists") or (isinstance(i.get("value"), str) and len(i["value"]) <= 1000 if text else _number(i.get("value"))))
     elif aid == "startup.toggle":
         _check_startup(p)
     elif aid in ("startup.orphans", "startup.restore"):
@@ -313,7 +371,7 @@ def _validate(aid, p):
         b = p["before"]
         _need(all(_matches(r"\*?\w{1,64}", k) and _matches(r"[\w.-]{0,64}", v) for k, v in (b.get("kw") or {}).items()))
         cap = b.get("pnpCap")
-        _need(not cap or not cap.get("exists") or _number(cap.get("value")))
+        _need(not cap or isinstance(cap.get("exists"), bool) and (not cap["exists"] or _number(cap.get("value"))))
     elif aid == "dns.doh":
         _need(_matches(_GUID, p.get("guid")))
         for ip in _list(p, "servers"):
@@ -324,9 +382,11 @@ def _validate(aid, p):
     elif aid == "wsl.config":
         _need(_number(p.get("memory")) and 1 <= p["memory"] <= 4096)
     elif aid == "wsl.restore":
-        _need(p.get("content") is None or isinstance(p["content"], str))
+        _need(all(p.get(k) is None or isinstance(p[k], str) for k in ("content", "written")))
+    elif aid == "smb1.on":
+        _need(p.get("features") is None or set(_list(p, "features")) <= {"SMB1Protocol", "SMB1Protocol-Client", "SMB1Protocol-Server", "SMB1Protocol-Deprecation"})
     else:
-        _need(aid in ("power.plan", "defender.rt", "defender.rt.off", "smb1.off", "smb1.on"))
+        _need(aid in ("power.plan", "defender.rt", "defender.rt.off", "smb1.off"))
 
 
 def allowed(aid, params):
@@ -339,27 +399,39 @@ def allowed(aid, params):
 
 # ---------------------------------------------------------------- actions in Python (no PowerShell)
 
+def _wslconfig_path():
+    return os.path.realpath(os.path.join(os.path.expanduser("~"), ".wslconfig"))  # a link stays a link
+
+
+def _read_text(path):
+    """None if the file does not exist. newline="": line endings come back exactly as they were."""
+    try:
+        with open(path, encoding="utf-8", newline="") as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+
+
 def _wslconfig(params):
-    path = os.path.join(os.path.expanduser("~"), ".wslconfig")
-    before = None
-    if os.path.isfile(path):
-        with open(path, encoding="utf-8") as f:
-            before = f.read()
+    path = _wslconfig_path()
+    before = _read_text(path)
     mem = int(params.get("memory") or 8)
     content = f"[wsl2]\nmemory={mem}GB\nswap=4GB\n\n[experimental]\nautoMemoryReclaim=gradual\nsparseVhd=true\n"
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(content)
+    journal.write_atomic(path, lambda f: f.write(content), newline="")
     return {"ok": True, "before": before, "after": content, "msg": "Takes effect the next time WSL or Docker starts (or after “wsl --shutdown”)."}
 
 
 def _wslrestore(params):
-    path = os.path.join(os.path.expanduser("~"), ".wslconfig")
-    if params.get("content") is None:
-        if os.path.isfile(path):
-            os.remove(path)
+    path, content = _wslconfig_path(), params.get("content")
+    now, written = _read_text(path), params.get("written")
+    if now == content:
+        return {"ok": True}
+    if written is not None and now is not None and now.replace("\r\n", "\n") != written:
+        return {"ok": False, "msg": "Nothing was changed: .wslconfig was edited after this change, and undoing it would delete those edits."}
+    if content is None:
+        os.remove(path)
     else:
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(params["content"])
+        journal.write_atomic(path, lambda f: f.write(content), newline="")
     return {"ok": True}
 
 
@@ -394,13 +466,40 @@ def _run_ps_batch(batch):
     admin = any(needs_admin(a, p) for a, p in batch)
     body = [_PRELUDE]
     for i, (aid, _) in enumerate(batch):
-        body.append(f"$Results['a{i}'] = & {{ param($P) $r = [ordered]@{{ ok = $true; msg = '' }}; try {{ {PS[aid]} }} catch {{ $r.ok = $false; $r.msg = \"$_\" }}; $r }} $In.items[{i}]")
-    res = runner.run("\n".join(body), {"items": [p for _, p in batch]}, admin=admin, timeout=1800)
-    return [res.get(f"a{i}") or {"ok": False, "msg": "no result"} for i in range(len(batch))]
+        body.append(f"& {{ param($P) $r = [ordered]@{{ ok = $false; msg = '' }}; $Results['a{i}'] = $r; try {{ {PS[aid]}; $r.ok = $true }} catch {{ $r.msg = \"$_\" }}; $r.done = $true; Save-Results }} $In.items[{i}] | Out-Null")
+    error = "no result"
+    try:
+        res = runner.run("\n".join(body), {"items": [p for _, p in batch]}, admin=admin, timeout=1800)
+    except runner.RunError as e:
+        if not e.partial:
+            raise
+        res, error = e.partial, str(e)
+    out = []
+    for i in range(len(batch)):
+        r = res.get(f"a{i}")
+        if not isinstance(r, dict):
+            r = {"ok": False, "msg": error}
+        elif not r.get("done"):  # interrupted: after Save, the change may have been made
+            r = {**r, "ok": False, "msg": error, "changed": r.get("before") is not None}
+        out.append(r)
+    return out
 
 
-def run(items, record=True):
+_busy = threading.Lock()
+_BUSY_MSG = "Nothing was changed: another change is still in progress. Wait for it to finish and try again."
+
+
+def run(items):
     """items: [{"id": ..., "params": {...}}]. Returns a list of outcomes {id, ok, msg, journal}."""
+    if not _busy.acquire(blocking=False):
+        return [{"id": it.get("id"), "ok": False, "msg": _BUSY_MSG, "journal": None} for it in items]
+    try:
+        return _run(items)
+    finally:
+        _busy.release()
+
+
+def _run(items, record=True):
     known = [it for it in items if (it.get("id") in PS or it.get("id") in PY) and allowed(it["id"], it.get("params") or {})]
     if record:
         try:
@@ -426,10 +525,13 @@ def run(items, record=True):
             res = next(ps_iter)
         entry = None
         if record:
+            undo_spec = _safe_undo_spec(aid, params, res)
+            if undo_spec and not res.get("ok"):
+                res["msg"] = f"{res.get('msg') or 'Failed.'} Part of the change may have been applied: you can undo it from the Journal."
             entry = journal.add("action", describe(aid, params), res.get("msg") or "", before=res.get("before"), after=res.get("after"),
-                                undo=_undo_spec(aid, params, res), ok=bool(res.get("ok")), message=res.get("msg") or "")
-            if entry is None and res.get("ok"):
-                res["msg"] = f"{describe(aid, params)}: applied, but not saved in the Journal, so it cannot be undone from there."
+                                undo=undo_spec, ok=bool(res.get("ok")), message=res.get("msg") or "")
+            if entry is None and (res.get("ok") or undo_spec):
+                res["msg"] = f"{describe(aid, params)}: applied{'' if res.get('ok') else ' in part'}, but not saved in the Journal, so it cannot be undone from there."
                 if res.get("before") is not None:
                     res["msg"] += f" Previous value: {json.dumps(res['before'], ensure_ascii=False)}"
         out.append({"id": aid, "ok": bool(res.get("ok")), "msg": res.get("msg") or "", "journal": entry["id"] if entry else None})
@@ -439,24 +541,45 @@ def run(items, record=True):
     return out
 
 
-def describe_undo(entry_id):
+def undo_spec(entry_id):
+    try:
+        return journal.get(entry_id)["undo"]
+    except (journal.JournalError, TypeError, KeyError):
+        return None
+
+
+def describe_undo(spec):
     """What the undo really does, from its content and not from the stored title."""
     try:
-        e = journal.get(entry_id)
-        return describe(e["undo"]["action"], e["undo"]["params"])
+        text = describe(spec["action"], spec["params"])
+        if spec["action"] in ("power.restore", "power.settings", "nic.restore", "wsl.restore", "svc.start", "smb1.on"):
+            text += " " + json.dumps(spec["params"], ensure_ascii=False)
+        return text
     except Exception:
         return "unknown"
 
 
-def undo(entry_id):
+def undo(entry_id, expected=None):
+    """expected: the content that was confirmed. If the Journal file has changed since then, nothing is done."""
+    if not _busy.acquire(blocking=False):
+        return {"ok": False, "msg": _BUSY_MSG}
+    try:
+        return _undo(entry_id, expected)
+    finally:
+        _busy.release()
+
+
+def _undo(entry_id, expected):
     try:
         e = journal.get(entry_id)
     except journal.JournalError as err:
         return {"ok": False, "msg": str(err)}
-    if not e or not e.get("undo") or e.get("undone"):
+    spec = e.get("undo") if e else None
+    if not isinstance(spec, dict) or e.get("undone"):
         return {"ok": False, "msg": "This entry cannot be undone (or has already been undone)."}
-    spec = e["undo"]
-    res = run([{"id": spec["action"], "params": spec["params"]}], record=False)[0]
+    if expected is not None and spec != expected:
+        return {"ok": False, "msg": "Nothing was changed: the Journal entry changed while it was being confirmed. Try again."}
+    res = _run([{"id": spec.get("action"), "params": spec.get("params")}], record=False)[0]
     if res["ok"]:
         try:
             journal.mark_undone(entry_id, res.get("msg", ""))

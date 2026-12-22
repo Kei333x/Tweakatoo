@@ -85,6 +85,25 @@ def _category(ev):
     return None
 
 
+def _critical(events):
+    """(category, event, twin) of the watched events. A blue screen writes both a Kernel-Power 41 and a 1001 event at the
+    next startup: only the 1001 is kept, with the other one as its twin."""
+    found = [[c, ev, None] for c, ev in ((_category(ev), ev) for ev in events) if c]
+    reboots = [f for f in found if f[1]["id"] == 41 and f[1]["provider"] in WATCH["crash"]["providers"]]
+    for f in found:
+        if f[1]["id"] == 1001 and f[0] == "bsod" and reboots:
+            near = min(reboots, key=lambda x: abs(x[1]["ts"] - f[1]["ts"]))
+            if abs(near[1]["ts"] - f[1]["ts"]) < 900:  # same interval as crash_analyzer.ps1
+                f[2] = near[1]
+                reboots.remove(near)
+                found = [x for x in found if x is not near]
+    return found
+
+
+def _key(ev):
+    return ev["ts"], ev["provider"], ev["id"]
+
+
 class Sentinel:
     """Counts critical events since the last startup and over the last 7 days, refreshing every minute."""
 
@@ -105,11 +124,8 @@ class Sentinel:
                 self.state = {**self.state, "ok": False, "error": str(e) or type(e).__name__}
             return
         cats = {k: {"label": w["label"], "boot": 0, "week": 0, "last": 0} for k, w in WATCH.items()}
-        recent = []
-        for ev in events:
-            c = _category(ev)
-            if not c:
-                continue
+        recent, keys, new = [], set(), []
+        for c, ev, twin in _critical(events):
             cats[c]["week"] += 1
             if ev["ts"] >= boot:
                 cats[c]["boot"] += 1
@@ -117,33 +133,33 @@ class Sentinel:
             if len(recent) < 30:
                 recent.append({"cat": c, "label": WATCH[c]["label"], "ts": ev["ts"], "provider": ev["provider"],
                                "id": ev["id"], "msg": ev["msg"], "since_boot": ev["ts"] >= boot})
+                if ev["ts"] >= boot:
+                    same = {_key(e) for e in (ev, twin) if e}
+                    keys |= same
+                    if self._seen is not None and not same & self._seen:
+                        new.append(recent[-1])
         with self.lock:
             self.state = {"ok": True, "updated": time.time(), "boot": boot, "cats": cats, "recent": recent, "error": ""}
         # notifications: critical events that appeared since the previous read (not on the first read)
-        keys = {(r["ts"], r["provider"], r["id"]) for r in recent if r["since_boot"]}
-        if self._seen is not None:
-            new = [r for r in recent if r["since_boot"] and (r["ts"], r["provider"], r["id"]) not in self._seen]
-            if new:
-                for fn in list(self.listeners):
-                    try:
-                        fn(new)
-                    except Exception:
-                        pass
+        if new:
+            for fn in list(self.listeners):
+                try:
+                    fn(new)
+                except Exception:
+                    pass
         self._seen = keys
 
     def history(self, days=90, max_age=900):
         """Critical events per day over the last `days` days (recalculated at most every 15 minutes)."""
         with self.lock:
             if self.hist["days"] >= days and time.time() - self.hist["updated"] < max_age:
-                return json.loads(json.dumps(self.hist))
+                h = self.hist
+                return {**h, "days": days, "dates": h["dates"][-days:], "series": {k: v[-days:] for k, v in h["series"].items()}}
         events = _query_events(days, 50000)
         today = datetime.now().date()
         dates = [(today.fromordinal(today.toordinal() - i)).isoformat() for i in range(days - 1, -1, -1)]
         series = {k: [0] * days for k in WATCH}
-        for ev in events:
-            c = _category(ev)
-            if not c:
-                continue
+        for c, ev, _ in _critical(events):
             d = datetime.fromtimestamp(ev["ts"]).date().isoformat()
             if d in dates:
                 series[c][dates.index(d)] += 1
@@ -189,6 +205,7 @@ _kernel32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
 _kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
 SEE_MASK_NOCLOSEPROCESS = 0x40
 ERROR_CANCELLED = 1223
+WAIT_TIMEOUT = 0x102
 
 
 def _quote(a):
@@ -201,6 +218,8 @@ class ElevatedProcess:
     def __init__(self, exe, args):
         self.handle = None
         self.popen = None
+        self.code = None
+        self.lock = threading.Lock()  # terminate() can arrive from another thread while wait() closes the handle
         if is_admin():
             self.popen = subprocess.Popen([exe] + args, creationflags=CREATE_NO_WINDOW)
             return
@@ -216,21 +235,32 @@ class ElevatedProcess:
             raise PermissionError("cancelled" if err == ERROR_CANCELLED else f"ShellExecuteEx error {err}")
         self.handle = sei.hProcess
 
-    def wait(self):
+    def wait(self, timeout=None):
+        """Exit code. Raises subprocess.TimeoutExpired after `timeout` seconds: the process is still running."""
         if self.popen:
-            return self.popen.wait()
-        _kernel32.WaitForSingleObject(self.handle, 0xFFFFFFFF)
-        code = wintypes.DWORD()
-        _kernel32.GetExitCodeProcess(self.handle, ctypes.byref(code))
-        _kernel32.CloseHandle(self.handle)
-        self.handle = None
-        return code.value
+            return self.popen.wait(timeout)
+        if self.handle:
+            ms = 0xFFFFFFFF if timeout is None else min(int(max(timeout, 0) * 1000), 0xFFFFFFFE)
+            if _kernel32.WaitForSingleObject(self.handle, ms) == WAIT_TIMEOUT:
+                raise subprocess.TimeoutExpired("elevated process", timeout)
+            code = wintypes.DWORD()
+            with self.lock:
+                _kernel32.GetExitCodeProcess(self.handle, ctypes.byref(code))
+                _kernel32.CloseHandle(self.handle)
+                self.handle = None
+            self.code = code.value
+        return self.code
 
     def terminate(self):
-        if self.popen:
-            self.popen.terminate()
-        elif self.handle:
-            _kernel32.TerminateProcess(self.handle, 1)
+        """False if Windows refuses to stop the process."""
+        try:
+            if self.popen:
+                self.popen.terminate()
+                return True
+            with self.lock:
+                return not self.handle or bool(_kernel32.TerminateProcess(self.handle, 1))
+        except OSError:
+            return False
 
 
 # ---------------------------------------------------------------- analysis and reports
@@ -318,10 +348,13 @@ class Analyzer:
 
     def start(self, mode, lang, days, windbg):
         with self.lock:
-            if self.job and self.job.get("state") in ("starting", "running"):
+            if self.job and self.job.get("state") in ("starting", "running", "cancelling"):
                 return {"ok": False, "message": "An analysis is already running."}
-            with as_user():
-                os.makedirs(REPORTS, exist_ok=True)
+            try:
+                with as_user():
+                    os.makedirs(REPORTS, exist_ok=True)
+            except OSError as e:
+                return {"ok": False, "message": f"The reports folder cannot be created: {e}"}
             rid = f"{os.environ.get('COMPUTERNAME', 'PC')}-{datetime.now():%Y%m%d-%H%M%S}-{mode}"
             out = os.path.join(REPORTS, rid)
             # The elevated script works in a protected folder, readable by the user, then copies the report without elevated rights
@@ -338,11 +371,12 @@ class Analyzer:
     def _run(self, args):
         try:
             proc = ElevatedProcess(POWERSHELL, args)
-        except PermissionError as e:
+        except Exception as e:  # whatever happens the job must end, or no other analysis could start
+            cancelled = isinstance(e, PermissionError) and str(e) == "cancelled"
             with self.lock:
-                self.job.update(state="cancelled" if str(e) == "cancelled" else "error",
+                self.job.update(state="cancelled" if cancelled else "error", finished=time.time(),
                                 message="Permission denied: the analysis requires administrator rights."
-                                if str(e) == "cancelled" else str(e))
+                                if cancelled else str(e) or type(e).__name__)
             return
         with self.lock:
             self.proc = proc
@@ -355,12 +389,12 @@ class Analyzer:
                 st = _load_json(job["status_file"])
             except Exception:
                 st = {}
-            if job.get("state") == "cancelling":
+            if _report_dir(job["id"]):  # report.json is copied last: a request to stop came too late
+                job.update(state="done", step=job["total"], text="Completed", message="")
+            elif job.get("state") == "cancelling":
                 job.update(state="cancelled", message="Analysis stopped.")
             elif code == 87:
                 job.update(state="error", message="crash_analyzer.ps1 has changed since the monitor was started: restart the monitor.")
-            elif _report_dir(job["id"]):  # report.json is copied last
-                job.update(state="done", step=job["total"], text="Completed", message="")
             else:
                 job.update(state="error", message=st.get("text") or f"The analysis ended with exit code {code}.")
             job["finished"] = time.time()
@@ -369,8 +403,9 @@ class Analyzer:
         with self.lock:
             if not self.proc or not self.job or self.job.get("state") != "running":
                 return {"ok": False, "message": "No analysis is running."}
+            if not self.proc.terminate():
+                return {"ok": False, "message": "Windows did not allow the analysis to be stopped: it goes on until it ends."}
             self.job["state"] = "cancelling"
-            self.proc.terminate()
         return {"ok": True, "message": "Stopping…"}
 
 

@@ -6,13 +6,13 @@ Rules:
 - the search is read-only and only runs on request (a full disk scan is expensive);
 - only what is in the "left unused" group of the last search is deleted, chosen and confirmed by the user,
   to the Recycle Bin when possible; files in all the other categories are only shown (File Explorer);
-- before deleting a file, the code checks that no program has it open; every deletion goes into the Journal.
+- before deleting an item, the code checks that it has not changed since the search and that no program has the file open;
+  every deletion goes into the Journal.
 """
 import ctypes
 import heapq
 import os
 import re
-import shutil
 import subprocess
 import sys
 import threading
@@ -25,7 +25,8 @@ import psutil
 import cleanup
 import journal
 import runner
-from winsafe import EXPLORER, WINDIR, is_admin
+from cleanup import touched
+from winsafe import EXPLORER, WINDIR, is_admin, is_link
 
 GB = 2 ** 30
 DEFAULT_MIN = GB          # default threshold
@@ -33,17 +34,15 @@ MIN_THRESHOLD = 100 * 2 ** 20
 TOP_N = 150               # files kept per category (the largest)
 MAX_ORPHANS = 300
 TEMP_AGE = 3 * 86400      # temp files: older than three days
-PARTIAL_AGE = 86400       # interrupted downloads: older than one day
-TMP_AGE = 7 * 86400       # generic .tmp files: older than one week
+PARTIAL_AGE = 7 * 86400   # interrupted browser downloads: older than one week
 DUMP_AGE = 30 * 86400     # crash dumps: older than one month
 
 PROGRAMDATA = os.environ.get("ProgramData", r"C:\ProgramData")
-LOCAL = os.environ.get("LOCALAPPDATA", "")
-TEMP = os.environ.get("TEMP", "")
 
 FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 FILE_ATTRIBUTE_OFFLINE = 0x1000
 FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS = 0x400000
+CLOUD_ONLY = FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
 # Skipped folders: Recycle Bin and snapshots (handled elsewhere), WinSxS (hard links, tens of thousands of small
 # files), node_modules (hundreds of thousands of small files, never above the threshold)
 SKIP_DIRS = {"$recycle.bin", "system volume information", "winsxs", "node_modules"}
@@ -76,7 +75,9 @@ EXT = {
     "games": {".pak", ".ucas", ".utoc", ".vpk", ".bsa", ".ba2", ".forge", ".big", ".wad", ".pck", ".rpf", ".cas", ".toc"},
 }
 EXT2CAT = {e: c for c, exts in EXT.items() for e in exts}
-PARTIAL_EXT = {".crdownload", ".part", ".partial", ".download", ".opdownload", ".!ut", ".!qb", ".bc!", ".dctmp", ".aria2"}
+BROWSER_PARTIAL_EXT = {".crdownload", ".opdownload", ".partial"}
+# torrent clients, aria2, yt-dlp and others resume these; Firefox uses .part too, in the Downloads folder
+RESUMABLE_EXT = {".part", ".download", ".!ut", ".!qb", ".bc!", ".dctmp", ".aria2"}
 DUMP_EXT = {".dmp", ".hdmp", ".mdmp"}
 
 _GAMES = re.compile(r"\\steamapps\\|\\steamlibrary\\|\\epic games\\|\\gog galaxy\\games\\|\\gog games\\|\\xboxgames\\|\\riot games\\|\\battle\.net\\|"
@@ -86,7 +87,8 @@ _BACKUP = re.compile(r"\\mobilesync\\backup\\|\\smart switch\\|\\hisuite\\|\\fil
 _DEV = re.compile(r"\\\.git\\|\\\.cache\\|\\huggingface\\|\\\.ollama\\|\\ollama\\models\\|\\\.conda\\|\\anaconda3\\|\\miniconda3\\|\\\.venv\\|\\venv\\|"
                   r"\\site-packages\\|\\\.nuget\\|\\\.cargo\\|\\\.rustup\\|\\\.gradle\\|\\\.m2\\|\\docker\\|\\postgresql\\|\\mysql\\|\\mongodb\\|"
                   r"\\\.lmstudio\\|\\lm studio\\|\\models\\|\\comfyui\\|\\stable-diffusion|\\jetbrains\\|\\\.android\\")
-_TEMP = re.compile(r"\\users\\[^\\]+\\appdata\\local\\temp\\|\\windows\\temp\\|^[a-z]:\\te?mp\\")
+# Only the temporary folders of Windows: a folder just called "Temp" can hold the user's own files
+_TEMP = re.compile(r"^[a-z]:\\users\\[^\\]+\\appdata\\local\\temp\\|^" + re.escape(WINDIR.lower() + "\\temp\\"))
 _LOGS = re.compile(r"\\logs?\\|\\crashdumps\\|\\minidump\\")
 
 # System files with a dedicated explanation (lowercase name)
@@ -139,6 +141,51 @@ def in_use(path):
     return probe(path)[0]
 
 
+def stamp(path):
+    st = os.lstat(path)
+    return [st.st_size, st.st_mtime_ns]
+
+
+def _is_crash_dump(path):
+    """The .dmp extension is also used by database exports. Windows' own folder may not be readable without administrator rights."""
+    if path.lower().startswith(WINDIR.lower() + "\\"):
+        return True
+    try:
+        with open(path, "rb") as f:
+            return f.read(4) in (b"MDMP", b"PAGE")
+    except OSError:
+        return False
+
+
+def _changed_inside(folder, since):
+    for root, dirs, files in os.walk(folder):
+        dirs[:] = [d for d in dirs if not is_link(os.path.join(root, d))]
+        for f in files:
+            try:
+                if since < touched(os.lstat(os.path.join(root, f))) <= time.time() + 60:  # a wrong date in the future says nothing
+                    return True
+            except OSError:
+                pass
+    return False
+
+
+def refusal(o):
+    """Why an item found by the last search must not be deleted any more, "" if nothing has changed since then."""
+    p = o["path"]
+    while os.path.dirname(p) != p:
+        if is_link(p):
+            return "not deleted: the path goes through a link"
+        p = os.path.dirname(p)
+    try:
+        if o["is_dir"]:
+            changed = _changed_inside(o["path"], o["seen"])
+        else:
+            changed = stamp(o["path"]) != o["stamp"] or bool(os.lstat(o["path"]).st_file_attributes & CLOUD_ONLY)
+    except OSError as e:
+        return f"not deleted: {e.strerror or e}"
+    return "not deleted: it has changed since the search. Run the search again" if changed else ""
+
+
 class _SHFILEOPSTRUCTW(ctypes.Structure):
     _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT), ("pFrom", wintypes.LPCWSTR), ("pTo", wintypes.LPCWSTR),
                 ("fFlags", ctypes.c_ushort), ("fAnyOperationsAborted", wintypes.BOOL), ("hNameMappings", ctypes.c_void_p),
@@ -161,6 +208,13 @@ def recycle(path):
 
 def bin_limit(root):
     """Maximum Recycle Bin size for the drive (bytes), 0 if the Recycle Bin is turned off, None if unknown."""
+    for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        try:
+            with winreg.OpenKey(hive, r"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer") as k:
+                if winreg.QueryValueEx(k, "NoRecycleFiles")[0]:
+                    return 0
+        except OSError:
+            pass
     try:
         buf = ctypes.create_unicode_buffer(64)
         if not _k32.GetVolumeNameForVolumeMountPointW(root, buf, 64):
@@ -177,6 +231,17 @@ def bin_limit(root):
         return None
 
 
+def fits_bin(path, size):
+    root = os.path.splitdrive(path)[0] + "\\"
+    limit = bin_limit(root)
+    if limit is None:
+        try:
+            limit = psutil.disk_usage(root).total // 20  # the default limit of Windows is never lower
+        except OSError:
+            return False
+    return size <= limit
+
+
 def fixed_drives():
     out = []
     for p in psutil.disk_partitions(all=False):
@@ -189,7 +254,8 @@ def fixed_drives():
 # ------------------------------------------------------------------ classification
 
 def classify(path, name, size, mtime, now):
-    """Returns (category, note, cleanup item id, leftover reason). The reason is empty if the file is not a leftover."""
+    """Returns (category, note, cleanup item id, leftover reason). The reason is empty if the file is not a leftover.
+    mtime: the most recent between last change and creation (extracted and copied files keep an old change date)."""
     low = path.lower()
     lname = name.lower()
     ext = os.path.splitext(lname)[1]
@@ -198,17 +264,17 @@ def classify(path, name, size, mtime, now):
     covered = next(((cid, title) for p, cid, title in _COVERED if low.startswith(p)), None)
     if lname in SYSTEM_FILES:
         return ("dumps" if lname == "memory.dmp" else "system"), SYSTEM_FILES[lname], (covered[0] if covered else ""), ""
-    # leftovers: old temp files, interrupted downloads, .tmp files and old dumps
-    if _TEMP.search(low):
+    # leftovers: old temp files, interrupted downloads and old dumps
+    if _TEMP.search(low) or (covered and covered[0] in ("temp", "wintemp")):
         if age > TEMP_AGE:
             note = f"The “{covered[1]}” item also deletes it." if covered else ""
             return "dumps" if ext in DUMP_EXT else "other", note, (covered[0] if covered else ""), f"Temporary file from {days} days ago."
-    elif ext in PARTIAL_EXT:
+    elif ext in BROWSER_PARTIAL_EXT or (ext == ".part" and "\\downloads\\" in low):
         if age > PARTIAL_AGE:
-            return "archives", "", "", f"Interrupted download from {days} days ago: the browser or program would only resume it from the start."
-    elif ext == ".tmp":
-        if age > TMP_AGE:
-            return "other", "", "", f".tmp file from {days} days ago that no program has touched since."
+            return "archives", "", "", f"Interrupted browser download from {days} days ago."
+        return "archives", "Browser download not finished yet: it may still be in progress.", "", ""
+    elif ext in RESUMABLE_EXT:
+        return "archives", "Unfinished download: the program that started it can resume it. If you no longer need it, remove it from that program.", "", ""
     elif ext in DUMP_EXT and not covered and age > DUMP_AGE:
         return "dumps", "", "", f"Crash dump from {days} days ago: only useful to analyze that crash."
     # categories
@@ -320,6 +386,7 @@ class BigFiles:
         totals = {cid: [0, 0] for cid, _, _ in CATEGORIES}  # count, bytes
         orphans = []
         leftovers = {}  # lowercase path -> leftover folder item
+        links = {}  # hard links met in the leftover folders
         # only on the system drive: on another drive an "Intel" or "ESD" folder may belong to the user
         sysdrive = os.environ.get("SystemDrive", "C:") + "\\"
         if any(d.lower() == sysdrive.lower() for d in drives):
@@ -331,7 +398,7 @@ class BigFiles:
                     continue
                 if os.path.isdir(path) and not (st.st_file_attributes & FILE_ATTRIBUTE_REPARSE_POINT):
                     mtime = st.st_mtime
-                    leftovers[path.lower()] = {"path": path, "name": title, "size": 0, "mtime": mtime, "is_dir": True, "reason": note, "note": "",
+                    leftovers[path.lower()] = {"path": path, "name": title, "size": 0, "mtime": mtime, "is_dir": True, "reason": note, "note": "", "seen": now,
                                                "deletable": deletable, "admin": True, "in_use": None, "bin_ok": False, "warn": warn, "cat": "", "cleanup": ""}
         counter = 0
         files = dirs = 0
@@ -372,19 +439,34 @@ class BigFiles:
                                 stack.append((e.path, ctx if ctx is not None else leftovers.get(e.path.lower())))
                                 continue
                             files += 1
-                            if attrs & (FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS):
+                            if attrs & CLOUD_ONLY:
                                 continue  # cloud only: takes no space
                             size = st.st_size
                             if ctx is not None:
-                                ctx["size"] += size
+                                try:
+                                    ctx["size"] += cleanup.freed_by(os.lstat(e.path), links)
+                                except OSError:
+                                    ctx["size"] += size
+                                if touched(st) <= now:
+                                    ctx["mtime"] = max(ctx["mtime"], touched(st))
                                 continue
                             if size < threshold:
                                 continue
-                            cat, note, cid, reason = classify(e.path, e.name, size, st.st_mtime, now)
+                            cat, note, cid, reason = classify(e.path, e.name, size, touched(st), now)
+                            if reason:
+                                try:
+                                    st = os.lstat(e.path)  # the listing can be out of date (hard links, files kept open)
+                                except OSError:
+                                    continue
+                                size = st.st_size
+                                cat, note, cid, reason = classify(e.path, e.name, size, touched(st), now)
+                                # a name ending with a dot or a space leads Windows to another file
+                                if os.path.abspath(e.path) != e.path or (cat == "dumps" and not _is_crash_dump(e.path)):
+                                    reason = ""
                             counter += 1
                             item = {"path": e.path, "name": e.name, "size": size, "mtime": st.st_mtime, "is_dir": False, "note": note, "cleanup": cid, "cat": cat}
                             if reason:
-                                item.update({"reason": reason, "deletable": True, "warn": ""})
+                                item.update({"reason": reason, "deletable": True, "warn": "", "stamp": [size, st.st_mtime_ns]})
                                 heapq.heappush(orphans, (size, counter, item))
                                 if len(orphans) > MAX_ORPHANS:
                                     heapq.heappop(orphans)
@@ -400,19 +482,16 @@ class BigFiles:
             partial = True
         # leftover folders above the threshold, then check "in use" and permissions for the leftovers
         orph = [o for _, _, o in orphans] + [v for v in leftovers.values() if v["size"] >= threshold]
-        limits = {}
         me = re.escape(os.path.basename(os.path.expanduser("~")).lower())
         protected = re.compile(r"^[a-z]:\\windows\\|^[a-z]:\\users\\(?!%s\\)" % me)  # Windows folder or another user's folder
         for o in orph:
             if o["is_dir"]:
+                if o["deletable"] and not o["warn"] and now - o["mtime"] < 86400:
+                    o["warn"] = "changed recently"
                 continue
             o["in_use"], denied = probe(o["path"])
             o["admin"] = denied or bool(protected.match(o["path"].lower()))
-            root = os.path.splitdrive(o["path"])[0] + "\\"
-            if root not in limits:
-                limits[root] = bin_limit(root)
-            lim = limits[root]
-            o["bin_ok"] = not o["admin"] and (lim is None or o["size"] <= lim)
+            o["bin_ok"] = not o["admin"] and fits_bin(o["path"], o["size"])
         orph.sort(key=lambda o: -o["size"])
         cats = {}
         known = {}
@@ -444,63 +523,74 @@ class BigFiles:
         return True
 
     def _delete_local(self, o, permanent):
+        """Returns (ok, message, in_recycle_bin)."""
         path = o["path"]
-        if not os.path.lexists(path):
-            return True, "no longer existed"
         if is_admin():
-            return False, "not available while the monitor runs as administrator: start it normally and try again"
-        if not o["is_dir"] and in_use(path):
-            return False, "the file is in use by a program: close it and try again"
-        if not permanent and o.get("bin_ok"):
+            return False, "not available while the monitor runs as administrator: start it normally and try again", False
+        if in_use(path):
+            return False, "the file is in use by a program: close it and try again", False
+        if not permanent and o["bin_ok"]:
+            if not fits_bin(path, o["size"]):
+                return False, "it does not fit in the Recycle Bin any more: choose “Delete permanently” if you do not need it", False
             ok, in_bin = recycle(path)
             if ok:
-                return True, "moved to the Recycle Bin" if in_bin else "deleted permanently (the Recycle Bin did not accept it: too large or turned off on that drive)"
+                return True, "moved to the Recycle Bin" if in_bin else "deleted permanently (the Recycle Bin did not accept it: too large or turned off on that drive)", in_bin
             # never fall back to permanent deletion on our own: the user chose the Recycle Bin
-            return False, "could not move it to the Recycle Bin: try again and choose “Delete permanently”"
+            return False, "could not move it to the Recycle Bin: try again and choose “Delete permanently”", False
         try:
-            if o["is_dir"]:
-                shutil.rmtree(path)
-            else:
-                os.remove(path)
-            return True, "deleted permanently"
+            os.remove(path)
+            return True, "deleted permanently", False
         except OSError as e:
-            return False, str(e.strerror or e)
+            return False, str(e.strerror or e), False
 
     def delete(self, paths, permanent=False):
         """Deletes the chosen items, only if they are among the "left unused" items of the last search."""
         with self.lock:
             if self.busy or self.scanning:
                 return {"ok": False, "msg": "A search or a deletion is already running."}
-            wanted = {str(p).lower() for p in paths}
-            chosen = [o for o in self.orphans if o["path"].lower() in wanted and o.get("deletable")]
+            wanted = {str(p) for p in paths}
+            chosen = [o for o in self.orphans if o["path"] in wanted and o.get("deletable")]
             if not chosen:
                 return {"ok": False, "msg": "None of the chosen items can be deleted: run the search again."}
             self.busy = True
         try:
-            results = {}
-            local = [o for o in chosen if not o["admin"]]
-            elevated = [o for o in chosen if o["admin"]]
+            results, linked = {}, set()
+            for o in chosen:
+                if not os.path.lexists(o["path"]):
+                    results[o["path"]] = (True, "no longer existed", False)
+                    continue
+                why = refusal(o)
+                if why:
+                    results[o["path"]] = (False, why, False)
+                elif not o["is_dir"] and os.lstat(o["path"]).st_nlink > 1:
+                    linked.add(o["path"])  # the data stays on disk under another name
+            left = [o for o in chosen if o["path"] not in results]
+            local = [o for o in left if not o["admin"]]
+            elevated = [o for o in left if o["admin"]]
             for o in local:
                 results[o["path"]] = self._delete_local(o, permanent)
             if elevated:
                 try:
-                    res = runner.run(_ADMIN_DELETE_PS, {"paths": [o["path"] for o in elevated]}, admin=True, timeout=3600)
+                    res = runner.run(_ADMIN_DELETE_PS, {"paths": [o["path"] for o in elevated], "stamps": [o.get("stamp") for o in elevated]}, admin=True, timeout=3600)
                     for i, o in enumerate(elevated):
                         v = res.get(f"p{i}", "no result")
-                        results[o["path"]] = (v == "ok", "deleted permanently" if v == "ok" else v)
-                except runner.RunError as e:
+                        results[o["path"]] = (v == "ok", "deleted permanently" if v == "ok" else v, False)
+                except (runner.RunError, OSError) as e:
                     msg = "Permission denied: administrator rights are required." if str(e) == "cancelled" else str(e)
                     for o in elevated:
-                        results[o["path"]] = (False, msg)
-            out, freed_total = [], 0
+                        results[o["path"]] = (False, msg, False)
+            out, freed_total, binned_total = [], 0, 0
             for o in chosen:
-                ok, msg = results[o["path"]]
+                ok, msg, in_bin = results[o["path"]]
                 after = cleanup._size(o["path"]) if os.path.lexists(o["path"]) else 0
-                freed = max(0, o["size"] - (after or 0))
+                gone = 0 if msg == "no longer existed" or o["path"] in linked else max(0, o["size"] - (after or 0))
+                freed, binned = (0, gone) if in_bin else (gone, 0)
                 freed_total += freed
-                journal.add("cleanup", f"Cleanup: {o['name']}", f"Freed {freed / 2**20:.0f} MB · {msg} · {o['path']}",
+                binned_total += binned
+                space = f"{binned / 2**20:.0f} MB, freed when the Recycle Bin is emptied" if in_bin else f"Freed {freed / 2**20:.0f} MB"
+                journal.add("cleanup", f"Cleanup: {o['name']}", f"{space} · {msg} · {o['path']}",
                             before=o["size"], after=after, ok=ok, message=msg)
-                out.append({"path": o["path"], "name": o["name"], "ok": ok, "msg": msg, "freed": freed})
+                out.append({"path": o["path"], "name": o["name"], "ok": ok, "msg": msg, "freed": freed, "binned": binned})
             with self.lock:
                 gone = {o["path"].lower() for o in chosen if not os.path.lexists(o["path"])}
                 self.orphans = [o for o in self.orphans if o["path"].lower() not in gone]
@@ -509,7 +599,7 @@ class BigFiles:
                         self.known.pop(o["path"].lower(), None)
                     elif not o["is_dir"]:
                         o["in_use"] = in_use(o["path"])
-            return {"ok": all(r["ok"] for r in out), "results": out, "freed": freed_total}
+            return {"ok": all(r["ok"] for r in out), "results": out, "freed": freed_total, "binned": binned_total}
         finally:
             with self.lock:
                 self.busy = False
@@ -520,8 +610,9 @@ _ADMIN_DELETE_PS = cleanup.PS_REMOVE_TREE + r"""
 [SafeTree]::UsePrivileges()
 $i = 0
 foreach ($p in @($In.paths)) {
-  $k = "p$i"; $i++
-  $Results[$k] = if (Test-Link $p) { 'not deleted: the path goes through a link' }
+  $k = "p$i"; $same = if ($In.stamps) { @($In.stamps)[$i] }; $i++
+  $Results[$k] = if ($same) { [SafeTree]::RemoveSame($p, $same[0], $same[1]) }
+    elseif (Test-Link $p) { 'not deleted: the path goes through a link' }
     elseif ([SafeTree]::Remove($p) -or -not (Test-Path -LiteralPath $p)) { 'ok' }
     else { 'some files could not be deleted (in use or protected)' }
 }

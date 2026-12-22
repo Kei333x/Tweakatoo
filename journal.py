@@ -21,6 +21,7 @@ DATA = os.path.join(HERE, "data")
 FILE = os.path.join(DATA, "journal.json")
 _lock = threading.Lock()
 _RETRIES, _RETRY_DELAY = 5, 0.1
+MAX_ENTRIES = 5000
 _write_error = ""
 
 
@@ -64,24 +65,51 @@ def _load():
     return []
 
 
-def _save(entries):
-    tmp = f"{FILE}.{os.getpid()}.tmp"
+def write_atomic(path, write, newline=None):
+    """write(f) fills a temporary file that then replaces `path`: whatever interrupts it, the previous content survives."""
+    tmp = f"{path}.{uuid.uuid4().hex[:8]}.tmp"
     try:
         with as_user():
-            os.makedirs(DATA, exist_ok=True)
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(entries, f, ensure_ascii=False, indent=1)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(tmp, "w", encoding="utf-8", newline=newline) as f:
+                write(f)
                 f.flush()
                 os.fsync(f.fileno())
-            _retry(lambda: os.replace(tmp, FILE))
-    except (OSError, TypeError, ValueError) as e:  # ValueError: file names with characters that UTF-8 cannot encode
-        raise JournalError(f"Journal not writable: {e}") from e
+            _retry(lambda: os.replace(tmp, path))
     finally:
         try:
             with as_user():
                 os.remove(tmp)
         except OSError:
             pass
+
+
+def write_json(path, data):
+    write_atomic(path, lambda f: json.dump(data, f, ensure_ascii=False, indent=1))
+
+
+def _save(entries):
+    try:
+        write_json(FILE, entries)
+    except (OSError, TypeError, ValueError) as e:  # ValueError: file names with characters that UTF-8 cannot encode
+        raise JournalError(f"Journal not writable: {e}") from e
+
+
+def _usable(e):
+    """The file can be edited by hand: an entry without the essential fields must not hide all the others."""
+    return isinstance(e, dict) and isinstance(e.get("id"), str) and isinstance(e.get("kind"), str) and isinstance(e.get("ts"), (int, float))
+
+
+def _trim(data):
+    """Drops the oldest entries beyond the limit, never the notes nor a change that can still be undone."""
+    extra = len(data) - MAX_ENTRIES
+    out = []
+    for e in data:
+        if extra > 0 and _usable(e) and e.get("kind") != "note" and (not e.get("undo") or e.get("undone")):
+            extra -= 1
+        else:
+            out.append(e)
+    return out
 
 
 def check():
@@ -99,20 +127,21 @@ def problems():
 
 def entries():
     with _lock:
-        return sorted(_load(), key=lambda e: e["ts"], reverse=True)
+        return sorted(filter(_usable, _load()), key=lambda e: e["ts"], reverse=True)
 
 
 def add(kind, title, detail="", before=None, after=None, undo=None, ok=True, message=""):
-    """kind: action | cleanup | gamemode | bench | settings | note. undo: {"action": id, "params": {...}} or None.
+    """kind: action | cleanup | gamemode | bench | settings | note. undo: {"action": id, "params": {...}} or None
+    (also with ok=False, if the change failed halfway and part of it must be undone).
     Returns the entry, or None if it could not be saved: the change has already been made, so the caller must go on."""
     global _write_error
     e = {"id": uuid.uuid4().hex[:12], "ts": time.time(), "kind": kind, "title": title, "detail": detail,
-         "before": before, "after": after, "undo": undo if ok else None, "undone": None, "ok": ok, "message": message}
+         "before": before, "after": after, "undo": undo, "undone": None, "ok": ok, "message": message}
     with _lock:
         try:
             data = _load()
             data.append(e)
-            _save(data)
+            _save(_trim(data))
         except JournalError as err:
             _write_error = f"Entry not saved: \"{title}\" ({err})"
             return None
@@ -121,14 +150,14 @@ def add(kind, title, detail="", before=None, after=None, undo=None, ok=True, mes
 
 def get(eid):
     with _lock:
-        return next((e for e in _load() if e["id"] == eid), None)
+        return next((e for e in _load() if _usable(e) and e["id"] == eid), None)
 
 
 def mark_undone(eid, message=""):
     with _lock:
         data = _load()
         for e in data:
-            if e["id"] == eid:
+            if _usable(e) and e["id"] == eid:
                 e["undone"] = time.time()
                 e["undo_message"] = message
         _save(data)
@@ -138,7 +167,7 @@ def delete(eid):
     """Manual notes only: real changes stay in the journal."""
     with _lock:
         data = _load()
-        keep = [e for e in data if not (e["id"] == eid and e["kind"] == "note")]
+        keep = [e for e in data if not (_usable(e) and e["id"] == eid and e.get("kind") == "note")]
         if len(keep) == len(data):
             return False
         _save(keep)
@@ -149,7 +178,7 @@ def remove_where(pred):
     """Removes the entries for which pred(entry) is true (used when a benchmark is deleted)."""
     with _lock:
         data = _load()
-        keep = [e for e in data if not pred(e)]
+        keep = [e for e in data if not (_usable(e) and pred(e))]
         if len(keep) != len(data):
             _save(keep)
         return len(data) - len(keep)

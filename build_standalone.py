@@ -17,11 +17,11 @@ setlocal
 title ::TITLE::
 set "CRASHBAT=%~f0"
 
-net session >nul 2>&1
+%SystemRoot%\System32\fltmc.exe >nul 2>&1
 if errorlevel 1 (
   echo Servono i permessi di amministratore: accetta la richiesta di Windows...
   echo Administrator rights are required: please accept the Windows prompt...
-  powershell -NoProfile -Command "Start-Process -FilePath $env:CRASHBAT -Verb RunAs"
+  %SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -Command "Start-Process -FilePath $env:CRASHBAT -Verb RunAs"
   exit /b
 )
 ::PRESET::

@@ -8,13 +8,13 @@
 <style>
 :root{
   --bg:#f6f7f9; --panel:#ffffff; --panel2:#f0f2f5; --text:#1b1f24; --muted:#5f6b7a; --line:#e2e6eb;
-  --accent:#2f6fed; --accent-soft:#e6eefe; --ok:#1f9d55; --warn:#c77700; --bad:#d23c3c;
+  --accent:#1f5bc9; --accent-soft:#e6eefe; --ok:#146c3a; --warn:#8a5200; --bad:#b32626; --on:#fff;
   --bar:#2f6fed; --bar2:#8a5cf6; --shadow:0 1px 2px rgba(0,0,0,.05),0 4px 16px rgba(0,0,0,.04);
 }
 @media (prefers-color-scheme: dark){
   :root{
     --bg:#0f1216; --panel:#171b21; --panel2:#1f242c; --text:#e7ebf0; --muted:#95a1b2; --line:#2a313b;
-    --accent:#6b9bff; --accent-soft:#1d2a44; --ok:#3ecf7e; --warn:#f0a83a; --bad:#ff6b6b;
+    --accent:#6b9bff; --accent-soft:#1d2a44; --ok:#3ecf7e; --warn:#f0a83a; --bad:#ff6b6b; --on:#0f1216;
     --bar:#6b9bff; --bar2:#a78bfa; --shadow:none;
   }
 }
@@ -39,7 +39,7 @@ input[type=search]:focus{outline:2px solid var(--accent);outline-offset:-1px}
 .btn{border:1px solid var(--line);background:var(--panel);color:var(--text);padding:7px 12px;border-radius:9px;cursor:pointer;font:inherit;font-size:13px}
 .btn:hover{border-color:var(--accent)}
 .btn.danger{color:var(--bad);border-color:var(--bad)}
-.btn.danger.solid{background:var(--bad);color:#fff}
+.btn.danger.solid{background:var(--bad);color:var(--on)}
 .notice{margin:0 24px 12px;padding:10px 14px;border-radius:10px;background:var(--accent-soft);color:var(--text);font-size:13px}
 .wrap{padding:0 24px 24px}
 table{width:100%;border-collapse:separate;border-spacing:0;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;box-shadow:var(--shadow)}
@@ -108,10 +108,10 @@ code{font-family:Consolas,"Cascadia Mono",monospace;font-size:12px;background:va
 .tabs{display:flex;gap:6px;padding:0 24px 12px;flex-wrap:wrap}
 .tab{border:1px solid var(--line);background:var(--panel);color:var(--text);padding:8px 14px;border-radius:10px;cursor:pointer;font:inherit;font-size:14px;font-weight:600}
 .tab.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
-.tab .cnt{background:var(--bad);color:#fff;border:none}
+.tab .cnt{background:var(--bad);color:var(--on);border:none}
 .hbadge{border:1px solid var(--line);background:var(--panel);color:var(--muted);padding:6px 12px;border-radius:999px;cursor:pointer;font:inherit;font-size:13px}
 .hbadge.ok{color:var(--ok)}
-.hbadge.bad{background:var(--bad);border-color:var(--bad);color:#fff;font-weight:600}
+.hbadge.bad{background:var(--bad);border-color:var(--bad);color:var(--on);font-weight:600}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:14px;box-shadow:var(--shadow)}
 .panel>h2{font-size:15px;margin:0 0 4px}
 .panel>.sub{margin-bottom:12px}
@@ -123,7 +123,7 @@ code{font-family:Consolas,"Cascadia Mono",monospace;font-size:12px;background:va
 .ctl{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .ctl label{display:flex;gap:6px;align-items:center;font-size:13px}
 select{padding:6px 10px;border-radius:9px;border:1px solid var(--line);background:var(--panel);color:var(--text);font:inherit;font-size:13px}
-.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}
 .btn:disabled{opacity:.5;cursor:default}
 .prog{height:8px;background:var(--panel2);border-radius:4px;overflow:hidden;margin:10px 0 6px}
 .prog i{display:block;height:100%;background:var(--accent);transition:width .4s}
@@ -132,7 +132,7 @@ select{padding:6px 10px;border-radius:9px;border:1px solid var(--line);backgroun
 .find.HIGH{border-left-color:var(--bad)}
 .find.MEDIUM{border-left-color:var(--warn)}
 .find p{margin:5px 0;font-size:13px}
-.sev{display:inline-block;font-size:11px;font-weight:700;padding:1px 8px;border-radius:999px;color:#fff;background:var(--muted);margin-right:6px;vertical-align:1px}
+.sev{display:inline-block;font-size:11px;font-weight:700;padding:1px 8px;border-radius:999px;color:var(--on);background:var(--muted);margin-right:6px;vertical-align:1px}
 .sev.HIGH{background:var(--bad)}
 .sev.MEDIUM{background:var(--warn)}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
@@ -161,8 +161,9 @@ select{padding:6px 10px;border-radius:9px;border:1px solid var(--line);backgroun
 .switch.on{background:var(--ok)}
 .switch.on::after{left:19px}
 .switch:disabled{opacity:.5;cursor:default}
-.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;z-index:30;padding:16px}
-.modal{background:var(--panel);border:1px solid var(--line);border-radius:14px;max-width:640px;width:100%;max-height:85vh;overflow:auto;padding:18px 20px;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.modal::backdrop{background:rgba(0,0,0,.45)}
+.modal-acts{justify-content:flex-end;margin-top:16px;position:sticky;bottom:-18px;background:var(--panel);padding:8px 0 4px}
+.modal{color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:14px;max-width:640px;width:100%;max-height:85vh;overflow:auto;padding:18px 20px;box-shadow:0 20px 60px rgba(0,0,0,.3)}
 .modal h3{margin:0 0 10px;font-size:16px}
 .modal label.opt{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
 .big{font-size:26px;font-weight:650;font-variant-numeric:tabular-nums}
@@ -181,6 +182,15 @@ input[type=text]{padding:8px 11px;border-radius:9px;border:1px solid var(--line)
 .viz .legend i{width:10px;height:10px;border-radius:3px;display:inline-block}
 .viz-tip{position:fixed;pointer-events:none;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:8px 10px;font-size:12.5px;box-shadow:0 6px 24px rgba(0,0,0,.18);z-index:25;min-width:170px}
 .viz-tip .row{display:flex;justify-content:space-between;gap:12px}
+.sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.thbtn,.rowbtn{background:none;border:none;padding:0;margin:0;font:inherit;color:inherit;cursor:pointer;min-height:24px}
+.rowbtn{font-weight:600;text-align:left;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.linkbtn{min-height:24px;min-width:24px}
+input[type=checkbox],input[type=radio]{width:16px;height:16px;flex:none}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.thbtn:focus-visible,.rowbtn:focus-visible{outline-offset:0}
+#d-title:focus{outline:none}
+@media (prefers-reduced-motion:reduce){ *,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important} }
 @media (max-width:820px){
   .hgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .tabs{padding:0 16px 12px}
@@ -208,51 +218,52 @@ input[type=text]{padding:8px 11px;border-radius:9px;border:1px solid var(--line)
 </header>
 
 <div class="stats">
-  <div class="stat"><div class="lbl">CPU</div><div class="val" id="s-cpu">–</div><div class="meter"><i id="m-cpu"></i></div></div>
-  <div class="stat"><div class="lbl">Memory</div><div class="val" id="s-mem">–</div><div class="meter"><i id="m-mem"></i></div></div>
-  <div class="stat"><div class="lbl">GPU</div><div class="val" id="s-gpu">–</div><div class="meter"><i id="m-gpu" style="background:var(--ok)"></i></div><div class="sub" id="s-gpu2" style="margin-top:6px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div></div>
-  <div class="stat"><div class="lbl">System disk</div><div class="val" id="s-disk">–</div><div class="meter"><i id="m-disk"></i></div></div>
+  <div class="stat"><div class="lbl">CPU</div><div class="val" id="s-cpu">–</div><div class="meter" aria-hidden="true"><i id="m-cpu"></i></div></div>
+  <div class="stat"><div class="lbl">Memory</div><div class="val" id="s-mem">–</div><div class="meter" aria-hidden="true"><i id="m-mem"></i></div></div>
+  <div class="stat"><div class="lbl">GPU</div><div class="val" id="s-gpu">–</div><div class="meter" aria-hidden="true"><i id="m-gpu" style="background:var(--ok)"></i></div><div class="sub" id="s-gpu2" style="margin-top:6px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div></div>
+  <div class="stat"><div class="lbl">System disk</div><div class="val" id="s-disk">–</div><div class="meter" aria-hidden="true"><i id="m-disk"></i></div></div>
   <div class="stat"><div class="lbl">Processes</div><div class="val" id="s-count">–</div><div class="sub" id="s-uptime" style="margin-top:6px"></div></div>
   <div class="stat"><div class="lbl">Network</div><div class="val" id="s-net" style="font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">–</div><div class="sub" id="s-net2" style="margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div><button class="btn" id="nettest" style="margin-top:8px;width:100%" title="Pings the router and the internet and compares DNS servers. About 10 seconds and less than 15 KB of traffic.">🌐 Network and DNS test</button></div>
 </div>
 
-<div class="tabs">
-  <button class="tab on" data-view="proc">Processes</button>
-  <button class="tab" data-view="health">System health <span class="cnt" id="tabHealthCnt" hidden></span></button>
-  <button class="tab" data-view="audit">Optimization <span class="cnt" id="tabAuditCnt" hidden></span></button>
-  <button class="tab" data-view="clean">Cleanup</button>
-  <button class="tab" data-view="tools">Tools</button>
-  <button class="tab" data-view="journal">Journal</button>
+<div class="tabs" role="tablist" aria-label="Sections">
+  <button class="tab on" data-view="proc" id="tab-proc" role="tab" aria-controls="view-proc" aria-selected="true" tabindex="0">Processes</button>
+  <button class="tab" data-view="health" id="tab-health" role="tab" aria-controls="view-health" aria-selected="false" tabindex="-1">System health <span class="cnt" id="tabHealthCnt" hidden></span></button>
+  <button class="tab" data-view="audit" id="tab-audit" role="tab" aria-controls="view-audit" aria-selected="false" tabindex="-1">Optimization <span class="cnt" id="tabAuditCnt" hidden></span></button>
+  <button class="tab" data-view="clean" id="tab-clean" role="tab" aria-controls="view-clean" aria-selected="false" tabindex="-1">Cleanup</button>
+  <button class="tab" data-view="tools" id="tab-tools" role="tab" aria-controls="view-tools" aria-selected="false" tabindex="-1">Tools</button>
+  <button class="tab" data-view="journal" id="tab-journal" role="tab" aria-controls="view-journal" aria-selected="false" tabindex="-1">Journal</button>
 </div>
 
-<div id="lostNote" class="alert" hidden>This page is no longer connected to the monitor. Reload it or, if this note stays, open the dashboard from the monitor icon in the notification area.</div>
-<div id="view-proc">
+<div id="staleNote" class="notice" role="status" hidden></div>
+<div id="lostNote" class="alert" role="alert" hidden>This page is no longer connected to the monitor. Reload it or, if this note stays, open the dashboard from the monitor icon in the notification area.</div>
+<div id="view-proc" role="tabpanel" aria-labelledby="tab-proc">
 <div id="adminNote" class="notice" hidden>ℹ️ The monitor is not running as administrator: the path, description and resource usage of some system processes may not be visible. Use <b>“Start as administrator.bat”</b> to see everything.</div>
 
 <div class="toolbar">
-  <input type="search" id="q" placeholder="Search by name, description, company, service, PID…">
-  <button class="chip on" id="group" title="Merges instances with the same name (e.g. 30 Chrome processes)">Group by name</button>
+  <input type="search" id="q" aria-label="Search processes" placeholder="Search by name, description, company, service, PID…">
+  <button class="chip on" id="group" aria-pressed="true" title="Merges instances with the same name (e.g. 30 Chrome processes)">Group by name</button>
 </div>
-<div class="toolbar" id="cats"></div>
+<div class="toolbar" id="cats" role="group" aria-label="Process type"></div>
 
 <div class="wrap">
-  <table>
+  <table aria-label="Running processes">
     <thead><tr>
-      <th data-k="name">Process</th>
-      <th data-k="category" class="hide-sm">Type</th>
-      <th data-k="cpu" class="num">CPU</th>
-      <th data-k="mem" class="num">RAM</th>
-      <th data-k="gpu" class="num">GPU</th>
-      <th data-k="io" class="num hide-sm">Disk</th>
-      <th data-k="threads" class="num hide-sm">Threads</th>
-      <th data-k="pid" class="num hide-sm">PID</th>
+      <th data-k="name"><button type="button" class="thbtn">Process</button></th>
+      <th data-k="category" class="hide-sm"><button type="button" class="thbtn">Type</button></th>
+      <th data-k="cpu" class="num"><button type="button" class="thbtn">CPU</button></th>
+      <th data-k="mem" class="num"><button type="button" class="thbtn">RAM</button></th>
+      <th data-k="gpu" class="num"><button type="button" class="thbtn">GPU</button></th>
+      <th data-k="io" class="num hide-sm"><button type="button" class="thbtn">Disk</button></th>
+      <th data-k="threads" class="num hide-sm"><button type="button" class="thbtn">Threads</button></th>
+      <th data-k="pid" class="num hide-sm"><button type="button" class="thbtn">PID</button></th>
     </tr></thead>
     <tbody id="rows"></tbody>
   </table>
 </div>
 </div>
 
-<div id="view-health" class="wrap" hidden>
+<div id="view-health" class="wrap" role="tabpanel" aria-labelledby="tab-health" hidden>
   <section class="panel">
     <h2>Sentinel</h2>
     <div class="sub">Critical events since the last startup, read from the event log every minute. No administrator rights needed.</div>
@@ -265,7 +276,7 @@ input[type=text]{padding:8px 11px;border-radius:9px;border:1px solid var(--line)
       <div><h2 style="margin:0">Critical event history</h2>
         <div class="sub">Events per day. The dashed lines are the changes recorded in the Journal: use them to see whether a fix worked.</div></div>
       <div class="ctl">
-        <select id="hist-days"><option value="30">30 days</option><option value="90" selected>90 days</option><option value="180">180 days</option></select>
+        <select id="hist-days" aria-label="History period"><option value="30">30 days</option><option value="90" selected>90 days</option><option value="180">180 days</option></select>
         <button class="btn" id="hist-table-btn">Show as table</button>
       </div>
     </div>
@@ -300,7 +311,7 @@ input[type=text]{padding:8px 11px;border-radius:9px;border:1px solid var(--line)
   </section>
 </div>
 
-<div id="view-audit" class="wrap" hidden>
+<div id="view-audit" class="wrap" role="tabpanel" aria-labelledby="tab-audit" hidden>
   <section class="panel">
     <div class="ctl" style="justify-content:space-between">
       <div><h2 style="margin:0">PC check-up</h2>
@@ -311,12 +322,12 @@ input[type=text]{padding:8px 11px;border-radius:9px;border:1px solid var(--line)
         <button class="btn primary" id="a-apply">Apply recommended…</button>
       </div>
     </div>
-    <div class="ctl" id="a-counts" style="margin-top:10px"></div>
+    <div class="ctl" id="a-counts" role="status" style="margin-top:10px"></div>
   </section>
   <div id="a-groups"></div>
 </div>
 
-<div id="view-clean" class="wrap" hidden>
+<div id="view-clean" class="wrap" role="tabpanel" aria-labelledby="tab-clean" hidden>
   <section class="panel">
     <div class="ctl" style="justify-content:space-between">
       <div><h2 style="margin:0">Guided cleanup</h2>
@@ -327,7 +338,7 @@ input[type=text]{padding:8px 11px;border-radius:9px;border:1px solid var(--line)
         <button class="btn primary" id="c-run" disabled>Clean</button>
       </div>
     </div>
-    <div class="ctl" style="margin-top:10px"><div><div class="sub">Recoverable in total</div><div class="big" id="c-total">…</div></div><div id="c-status" class="sub"></div></div>
+    <div class="ctl" style="margin-top:10px"><div><div class="sub">Recoverable in total</div><div class="big" id="c-total">…</div></div><div id="c-status" class="sub" role="status"></div></div>
   </section>
   <div id="c-groups"></div>
   <section class="panel">
@@ -345,7 +356,7 @@ input[type=text]{padding:8px 11px;border-radius:9px;border:1px solid var(--line)
   <div id="bf-groups"></div>
 </div>
 
-<div id="view-tools" class="wrap" hidden>
+<div id="view-tools" class="wrap" role="tabpanel" aria-labelledby="tab-tools" hidden>
   <section class="panel">
     <div class="ctl" style="justify-content:space-between">
       <div><h2 style="margin:0">Game mode</h2>
@@ -367,37 +378,38 @@ input[type=text]{padding:8px 11px;border-radius:9px;border:1px solid var(--line)
   <section class="panel">
     <h2>Before / after benchmark</h2>
     <div class="sub">About 30 seconds: CPU (single core and all cores), memory, system disk, network. Run it before and after a change, with the PC idle, and compare. Differences under 5% are normal fluctuation.</div>
-    <div class="ctl"><input type="text" id="b-label" placeholder="Label (e.g. before the BIOS update)" style="flex:1;min-width:220px"><button class="btn primary" id="b-run">▶ Run benchmark</button></div>
-    <div id="b-status" style="margin-top:8px"></div>
+    <div class="ctl"><input type="text" id="b-label" aria-label="Benchmark label" placeholder="Label (e.g. before the BIOS update)" style="flex:1;min-width:220px"><button class="btn primary" id="b-run">▶ Run benchmark</button></div>
+    <div id="b-status" role="status" style="margin-top:8px"></div>
     <div id="b-compare" style="margin-top:12px"></div>
   </section>
 
   <section class="panel">
     <h2>Monitor startup</h2>
     <div class="sub">With automatic startup the monitor starts when you sign in to Windows, without opening the browser, with an icon in the notification area: the sentinel stays active at all times and a notification alerts you to new critical events.</div>
-    <div class="ctl"><button class="switch" id="s-auto"></button><span id="s-auto-l">Start with Windows</span></div>
+    <div class="ctl"><button class="switch" id="s-auto" aria-labelledby="s-auto-l" aria-pressed="false"></button><span id="s-auto-l">Start with Windows</span></div>
     <div class="sub" id="s-info" style="margin-top:6px"></div>
   </section>
 </div>
 
-<div id="view-journal" class="wrap" hidden>
+<div id="view-journal" class="wrap" role="tabpanel" aria-labelledby="tab-journal" hidden>
   <section class="panel">
     <h2>Change journal</h2>
     <div class="sub">Everything the monitor has changed, with the date and the previous value. Changes can be undone. Add a note for changes you make by hand (e.g. "reseated the graphics card"): notes also appear in the sentinel history.</div>
-    <div class="ctl"><input type="text" id="j-note" placeholder="Note (e.g. updated the BIOS to F18)" style="flex:1;min-width:220px"><button class="btn primary" id="j-add">Add note</button></div>
+    <div class="ctl"><input type="text" id="j-note" aria-label="Note" placeholder="Note (e.g. updated the BIOS to F18)" style="flex:1;min-width:220px"><button class="btn primary" id="j-add">Add note</button></div>
   </section>
   <section class="panel" id="j-list"></section>
 </div>
 
-<aside class="drawer" id="drawer">
+<aside class="drawer" id="drawer" role="dialog" aria-labelledby="d-title" inert>
   <div class="hd">
-    <div class="ico" id="d-ico"></div>
-    <div style="flex:1;min-width:0"><h2 id="d-title"></h2><div class="sub" id="d-sub"></div></div>
-    <button class="btn" id="d-close">✕</button>
+    <div class="ico" id="d-ico" aria-hidden="true"></div>
+    <div style="flex:1;min-width:0"><h2 id="d-title" tabindex="-1"></h2><div class="sub" id="d-sub"></div></div>
+    <button class="btn" id="d-close" aria-label="Close details">✕</button>
   </div>
   <div class="bd" id="d-body"></div>
 </aside>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status"></div>
+<div class="sr" id="sr" role="status"></div>
 
 <script>
 const CATS = ["All","App","System","Service","Security","Driver","Development","Other"];
@@ -410,44 +422,109 @@ const $ = id => document.getElementById(id);
 const [KEY="",READ_KEY=""] = document.querySelector('meta[name="session-key"]').content.split(" ");
 try{ sessionStorage.removeItem("session-key"); }catch(e){}
 if(location.pathname.startsWith("/open/")) history.replaceState(null,"","/");
-async function api(url, opt={}){
-  const r=await fetch(url,{...opt,headers:{...(opt.headers||{}),"X-Session-Key":KEY}});
+async function api(url, opt={}, limit=0){
+  const r=await fetch(url,{...opt,headers:{...(opt.headers||{}),"X-Session-Key":KEY},signal:limit?AbortSignal.timeout(limit):undefined});
   if(r.status===403){ $("lostNote").hidden=false; throw new Error("session"); }
   return r;
 }
+// Reads: limited in time, HTTP errors are failures. Changes (post) have no limit: the operation goes on in the server anyway
+let lastOk=Date.now();
+async function getJson(url, limit=20000){
+  try{
+    const r=await api(url,{},limit);
+    if(!r.ok){ const e=new Error("HTTP "+r.status); e.status=r.status; throw e; }
+    const d=await r.json();
+    lastOk=Date.now(); setStale(false); return d;
+  }catch(e){ if(e.status!==404 && e.message!=="session") setStale(true); throw e; }
+}
+function setStale(on){
+  const el=$("staleNote");
+  if(on && el.hidden) el.textContent=`⚠ The server is not answering or reported an error: the data shown may be out of date (last update ${new Date(lastOk).toLocaleTimeString("en-GB")}). Was the monitor closed?`;
+  el.hidden=!on;
+}
+// A saved report can hold a single object, {} or null where a list is expected
+const asList = v => Array.isArray(v) ? v : v && typeof v==="object" && Object.keys(v).length ? [v] : [];
+const safeUrl = u => /^https:\/\//i.test(u||"") ? u : "";
+// Redraws only when the content changed, and gives the focus back to the same control
+const focusKey = e => e.tagName+"|"+e.id+"|"+JSON.stringify(e.dataset)+"|"+(e.getAttribute("value")||"");
+function setHtml(el, html){
+  if(el._html===html) return;
+  const a=document.activeElement, key=a && a!==el && el.contains(a) ? focusKey(a) : null;
+  const same = () => [...el.querySelectorAll(a.tagName)].filter(x=>focusKey(x)===key);
+  const i = key ? same().indexOf(a) : -1;
+  el.innerHTML=html; el._html=html;
+  if(key) same()[i]?.focus({preventScroll:true});
+}
+// A control the user changed no longer matches the cached content
+document.addEventListener("change", e=>{ for(let n=e.target;n;n=n.parentElement) n._html=null; }, true);
+// One request at a time for each change: a double click or a repeated Enter must not send it twice
+const busy=new Set();
+async function once(key, fn){ if(busy.has(key)) return; busy.add(key); try{ await fn(); } finally{ busy.delete(key); } }
+// Timers wait while the page is hidden
+const timers={}, deferred=new Map();
+function later(name, fn, ms){
+  clearTimeout(timers[name]); deferred.delete(name);
+  timers[name]=setTimeout(()=>{ if(document.hidden) deferred.set(name,fn); else fn(); }, ms);
+}
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-function fmtB(b){ if(!b) return "0 B"; const u=["B","KB","MB","GB","TB"]; let i=Math.floor(Math.log(b)/Math.log(1024)); i=Math.min(i,4); return (b/1024**i).toFixed(i>=3?2:(i?1:0))+" "+u[i]; }
+function fmtB(b){ if(!(b>=1)) return "0 B"; const u=["B","KB","MB","GB","TB"]; let i=Math.floor(Math.log(b)/Math.log(1024)); i=Math.min(i,4); return (b/1024**i).toFixed(i>=3?2:(i?1:0))+" "+u[i]; }
 function fmtRate(b){ return b<1024 ? (b?"<1 KB/s":"–") : fmtB(b)+"/s"; }
 function fmtDur(s){ s=Math.floor(s); const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60); return (d?d+"d ":"")+(h?h+"h ":"")+m+"m"; }
-function toast(t){ const e=$("toast"); e.textContent=t; e.classList.add("show"); setTimeout(()=>e.classList.remove("show"),3000); }
+let toastTimer=null, said="";
+// Spoken by screen readers: state changes of long operations, not every progress update
+function announce(t){ if(t!==said){ said=t; $("sr").textContent=t; } }
+function toast(t){ const e=$("toast"); e.textContent=t||"Done."; e.classList.add("show"); clearTimeout(toastTimer); toastTimer=setTimeout(()=>e.classList.remove("show"),Math.max(3000,String(t||"").length*70)); }
 const iconState = {}; // exe path -> "loading" | "ok" | "none"
 const iconUrl = path => "/api/icon?k=" + READ_KEY + "&path=" + encodeURIComponent(path);
 let renderQueued = false;
 function scheduleRender(){ if(renderQueued) return; renderQueued = true; setTimeout(()=>{ renderQueued=false; render(); }, 150); }
+const iconQueue=[]; let iconActive=0;
+function loadIcons(){
+  while(iconActive<4 && iconQueue.length){
+    const exe=iconQueue.shift(), im=new Image(); iconActive++;
+    const done=state=>{ iconState[exe]=state; iconActive--; if(state==="ok") scheduleRender(); loadIcons(); };
+    im.onload=()=>done("ok"); im.onerror=()=>done("none"); im.src=iconUrl(exe);
+  }
+}
 function icoHtml(p){
   if(p.exe && iconState[p.exe] === undefined){
     iconState[p.exe] = "loading";
-    const im = new Image();
-    im.onload = () => { iconState[p.exe] = "ok"; scheduleRender(); };
-    im.onerror = () => { iconState[p.exe] = "none"; };
-    im.src = iconUrl(p.exe);
+    iconQueue.push(p.exe); loadIcons();
   }
   if(p.exe && iconState[p.exe] === "ok") return `<div class="ico img"><img src="${iconUrl(p.exe)}" alt=""></div>`;
-  return `<div class="ico" style="background:${COLORS[p.category]||"#777"}">${esc((p.name[0]||"?").toUpperCase())}</div>`;
+  return `<div class="ico" aria-hidden="true" style="background:${COLORS[p.category]||"#777"}">${esc((p.name[0]||"?").toUpperCase())}</div>`;
 }
 const describe = p => p.explain || (p.file_desc && p.file_desc.toLowerCase()!==p.name.toLowerCase() ? p.file_desc : "") || (p.product||"");
 
-$("cats").innerHTML = CATS.map(c=>`<button class="chip${c===cat?" on":""}" data-c="${c}">${c}</button>`).join("");
-$("cats").onclick = e => { const c=e.target.dataset.c; if(!c) return; cat=c; [...$("cats").children].forEach(b=>b.classList.toggle("on",b.dataset.c===c)); render(); };
-$("group").onclick = () => { grouped=!grouped; $("group").classList.toggle("on",grouped); render(); };
+$("cats").innerHTML = CATS.map(c=>`<button class="chip${c===cat?" on":""}" data-c="${c}" aria-pressed="${c===cat}">${c}</button>`).join("");
+$("cats").onclick = e => { const c=e.target.dataset.c; if(!c) return; cat=c; [...$("cats").children].forEach(b=>{ b.classList.toggle("on",b.dataset.c===c); b.setAttribute("aria-pressed",b.dataset.c===c); }); render(); };
+$("group").onclick = () => { grouped=!grouped; $("group").classList.toggle("on",grouped); $("group").setAttribute("aria-pressed",grouped); render(); };
 $("q").oninput = render;
 $("pause").onclick = () => { paused=!paused; $("pause").textContent = paused ? "▶ Resume" : "⏸ Pause"; };
-document.querySelectorAll("th").forEach(th => th.onclick = () => {
+document.querySelectorAll("#view-proc th").forEach(th => th.onclick = () => {
   const k=th.dataset.k; if(sortKey===k) sortDir*=-1; else { sortKey=k; sortDir=(k==="name"||k==="category")?1:-1; } render();
 });
 $("d-close").onclick = closeDrawer;
-document.addEventListener("keydown", e => { if(e.key==="Escape") closeDrawer(); });
-function closeDrawer(){ $("drawer").classList.remove("open"); selected=null; render(); }
+document.addEventListener("keydown", e => {
+  if(e.key!=="Escape" || e.defaultPrevented || document.querySelector("dialog[open]")) return;
+  if($("kNo") && $("drawer").contains(document.activeElement)) $("kNo").click(); else closeDrawer();
+});
+let opener=null;
+function openDrawer(){
+  const d=$("drawer"), a=document.activeElement;
+  if(a && a!==document.body && !d.contains(a)) opener={el:a, key:focusKey(a), row:a.closest("#rows tr")?.dataset.key};
+  d.inert=false; d.classList.add("open"); d.scrollTop=0;
+  $("d-title").focus({preventScroll:true});
+}
+function closeDrawer(){
+  const d=$("drawer"); if(!d.classList.contains("open")) return;
+  const inside=d.contains(document.activeElement) || document.activeElement===document.body;
+  d.classList.remove("open"); d.inert=true; selected=null; render();
+  if(!inside || !opener) return;
+  const row=opener.row!==undefined && [...$("rows").rows].find(tr=>tr.dataset.key===opener.row);
+  const back=opener.el.isConnected ? opener.el : row ? row.querySelector("button") : $("q");
+  back.focus({preventScroll:true});
+}
 
 function groups(list){
   const m=new Map();
@@ -479,6 +556,7 @@ let hoverTable = false, lastOrder = null;
 $("rows").addEventListener("mouseenter", () => hoverTable = true);
 $("rows").addEventListener("mouseleave", () => { hoverTable = false; render(); });
 function render(){
+  if(view!=="proc") return; // nothing is redrawn behind another section
   const q=$("q").value.trim().toLowerCase();
   let list=data.processes.filter(p=>(cat==="All"||p.category===cat));
   let rows = grouped ? groups(list) : list.map(p=>({...p, items:[p]}));
@@ -487,32 +565,59 @@ function render(){
   rows.sort((a,b)=>{ const x=val(a), y=val(b); return (typeof x==="string" ? x.localeCompare(y) : (x||0)-(y||0)) * sortDir; });
   // While the mouse is over the table the order stays fixed, so a click doesn't land on the wrong row
   const keyOf = r => grouped ? r.name.toLowerCase() : String(r.pid);
-  if(hoverTable && lastOrder){
+  // Same while a row has the keyboard focus
+  const active=document.activeElement, keyboard=$("rows").contains(active) && active.matches(":focus-visible");
+  if((hoverTable||keyboard) && lastOrder){
     const pos = new Map(lastOrder.map((k,i)=>[k,i]));
     rows.sort((a,b)=>(pos.get(keyOf(a)) ?? 1e9) - (pos.get(keyOf(b)) ?? 1e9));
   }
   lastOrder = rows.map(keyOf);
-  document.querySelectorAll("th").forEach(th=>th.classList.toggle("sorted",th.dataset.k===sortKey));
+  document.querySelectorAll("#view-proc th").forEach(th=>{
+    const on=th.dataset.k===sortKey; th.classList.toggle("sorted",on);
+    if(on) th.setAttribute("aria-sort",sortDir>0?"ascending":"descending"); else th.removeAttribute("aria-sort");
+  });
   const total=data.system.mem_total||1;
-  $("rows").innerHTML = rows.length ? rows.map(r=>{
+  drawRows(rows.map(r=>{
     const n=r.items.length, isSel = selected && (selected.type==="group" ? selected.name===r.name.toLowerCase() : r.items.some(p=>p.pid===selected.pid) && (!grouped||n===1));
     const memPct=r.mem/total*100;
-    return `<tr data-name="${esc(r.name.toLowerCase())}" data-pid="${n===1?r.items[0].pid:""}" class="${isSel?"sel":""}">
-      <td><div class="pname">${icoHtml(r)}
-        <div style="min-width:0"><div class="t">${esc(r.name)}${n>1?`<span class="cnt">×${n}</span>`:""}${r.warning?`<span class="warnflag" title="Suspicious location">⚠</span>`:""}</div>
-        <div class="d">${esc(describe(r)||r.company||"")}</div></div></div></td>
-      <td class="hide-sm"><span class="tag">${esc(r.category)}</span></td>
-      <td class="num"><div class="cell-bar"><span class="${r.cpu>=25?"hot":""}">${r.cpu.toFixed(1)}%</span><div class="b"><i style="width:${Math.min(100,r.cpu)}%"></i></div></div></td>
-      <td class="num"><div class="cell-bar"><span class="${memPct>=10?"hot":""}">${fmtB(r.mem)}</span><div class="b m"><i style="width:${Math.min(100,memPct*4)}%"></i></div></div></td>
-      <td class="num"><div class="cell-bar"><span class="${r.gpu>=25?"hot":""}">${r.gpu>=0.1?r.gpu.toFixed(1)+"%":"–"}</span><div class="b g"><i style="width:${Math.min(100,r.gpu)}%"></i></div></div></td>
-      <td class="num hide-sm">${fmtRate(r.io_read+r.io_write)}</td>
-      <td class="num hide-sm">${r.threads||"–"}</td>
-      <td class="num hide-sm">${n===1?r.items[0].pid:`<span class="sub">${n} instances</span>`}</td>
-    </tr>`;}).join("") : `<tr><td colspan="8" class="empty">No processes found.</td></tr>`;
+    return {key:keyOf(r), name:r.name.toLowerCase(), pid:n===1?String(r.items[0].pid):"", sel:!!isSel, cells:[
+      `<div class="pname">${icoHtml(r)}
+        <div style="min-width:0"><div class="t"><button type="button" class="rowbtn" aria-haspopup="dialog">${esc(r.name)}${n>1?`<span class="cnt">×${n}</span>`:""}${r.warning?`<span class="warnflag" title="Suspicious location">⚠<span class="sr"> Suspicious location</span></span>`:""}</button></div>
+        <div class="d">${esc(describe(r)||r.company||"")}</div></div></div>`,
+      `<span class="tag">${esc(r.category)}</span>`,
+      `<div class="cell-bar"><span class="${r.cpu>=25?"hot":""}">${r.cpu.toFixed(1)}%</span><div class="b"><i style="width:${Math.min(100,r.cpu)}%"></i></div></div>`,
+      `<div class="cell-bar"><span class="${memPct>=10?"hot":""}">${fmtB(r.mem)}</span><div class="b m"><i style="width:${Math.min(100,memPct*4)}%"></i></div></div>`,
+      `<div class="cell-bar"><span class="${r.gpu>=25?"hot":""}">${r.gpu>=0.1?r.gpu.toFixed(1)+"%":"–"}</span><div class="b g"><i style="width:${Math.min(100,r.gpu)}%"></i></div></div>`,
+      fmtRate(r.io_read+r.io_write),
+      esc(r.threads||"–"),
+      n===1?esc(r.items[0].pid):`<span class="sub">${n} instances</span>`,
+    ]};
+  }));
+}
+const CELL_CLASS=["","hide-sm","num","num","num","num hide-sm","num hide-sm","num hide-sm"];
+function drawRows(list){
+  const body=$("rows"), focused=body.contains(document.activeElement)?document.activeElement:null;
+  const at=focused ? focused.closest("tr").sectionRowIndex : -1;
+  if(!list.length){ body.innerHTML=`<tr><td colspan="8" class="empty">No processes found.</td></tr>`; return; }
+  const old=new Map([...body.rows].map(tr=>[tr.dataset.key,tr]));
+  const trs=list.map(r=>{
+    let tr=old.get(r.key); old.delete(r.key);
+    if(!tr){ tr=document.createElement("tr"); tr.dataset.key=r.key; CELL_CLASS.forEach(c=>{ tr.insertCell().className=c; }); }
+    tr.dataset.name=r.name; tr.dataset.pid=r.pid; tr.className=r.sel?"sel":"";
+    r.cells.forEach((h,c)=>setHtml(tr.cells[c],h));
+    return tr;
+  });
+  old.forEach(tr=>tr.remove());
+  trs.forEach((tr,i)=>{ if(body.rows[i]!==tr) body.insertBefore(tr, body.rows[i]||null); });
+  if(focused && document.activeElement!==focused){
+    const next=focused.isConnected ? focused : body.rows[Math.min(at,body.rows.length-1)]?.querySelector("button");
+    next?.focus({preventScroll:true});
+  }
 }
 
 $("rows").onclick = e => {
   const tr=e.target.closest("tr"); if(!tr||!tr.dataset.name) return;
+  tr.querySelector("button").focus({preventScroll:true}); // where the focus returns when the panel is closed
   if(tr.dataset.pid) openPid(+tr.dataset.pid); else openGroup(tr.dataset.name);
 };
 
@@ -531,6 +636,8 @@ function renderStats(){
   if(s.health&&s.health.ok){
     const n=s.health.since_boot, b=$("hbadge");
     b.className="hbadge "+(n?"bad":"ok");
+    if(n>(b._n||0)) announce(`${n} critical event${n===1?"":"s"} since startup`);
+    b._n=n;
     b.textContent = n ? `⚠ ${n} critical event${n===1?"":"s"} since startup` : "✓ No critical errors since startup";
     $("tabHealthCnt").hidden=!n; $("tabHealthCnt").textContent=n;
   } else if(s.health&&s.health.error){
@@ -550,7 +657,7 @@ function headerFor(p, sub){
   if(p.exe && iconState[p.exe]==="ok"){ ico.className="ico img"; ico.innerHTML=`<img src="${iconUrl(p.exe)}" alt="">`; }
   else { ico.className="ico"; ico.textContent=(p.name[0]||"?").toUpperCase(); ico.style.background=COLORS[p.category]||"#777"; }
   $("d-title").textContent=p.name; $("d-sub").textContent=sub;
-  $("drawer").classList.add("open");
+  openDrawer();
 }
 const closeLabel = {"yes":"Safe to close","caution":"Better not to close","no":"Do not close: critical for Windows"};
 function explainBlock(p){
@@ -558,13 +665,13 @@ function explainBlock(p){
   return `${p.warning?`<div class="alert">⚠ ${esc(p.warning)}</div>`:""}
   <div class="sec"><h3>What it does / what it's for</h3><div class="explain">${esc(txt)}
     <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <span class="close-badge close-${p.closable}">${closeLabel[p.closable]||""}</span>
+      <span class="close-badge close-${esc(p.closable)}">${closeLabel[p.closable]||""}</span>
       <a class="sub" href="https://www.google.com/search?q=${encodeURIComponent(p.name+" "+(p.company||"")+" process")}" target="_blank" rel="noopener">Search online ↗</a>
     </div></div></div>` + factsBlock(p);
 }
 function factsBlock(p){
   if(!p.facts||!p.facts.length) return "";
-  return `<div class="sec"><h3>Context</h3><ul class="facts">${p.facts.map(([lvl,t])=>`<li class="${lvl}">${esc(t)}</li>`).join("")}</ul></div>`;
+  return `<div class="sec"><h3>Context</h3><ul class="facts">${p.facts.map(([lvl,t])=>`<li class="${esc(lvl)}">${esc(t)}</li>`).join("")}</ul></div>`;
 }
 const ENGINES={"3D":"3D graphics","VideoDecode":"video decode","VideoEncode":"video encode","Copy":"copy","Compute_0":"compute","Compute_1":"compute","Cuda":"CUDA","VideoProcessing":"video processing"};
 function resTiles(p){
@@ -577,7 +684,7 @@ function resTiles(p){
     <div class="r"><b>${fmtB(p.gpu_shared||0)}</b><span>Shared GPU memory</span></div>
     <div class="r"><b>${fmtRate(p.io_read)}</b><span>Disk read</span></div>
     <div class="r"><b>${fmtRate(p.io_write)}</b><span>Disk write</span></div>
-    <div class="r"><b>${p.threads}</b><span>Threads</span></div>`;
+    <div class="r"><b>${esc(p.threads)}</b><span>Threads</span></div>`;
 }
 function servicesBlock(svcs){
   if(!svcs||!svcs.length) return "";
@@ -602,16 +709,17 @@ function openGroup(name){
   $("d-body").innerHTML = explainBlock(g) + `
   <div class="sec"><h3>Total resources</h3><div class="res">${resTiles(g)}</div></div>
   <div class="sec"><h3>Instances</h3><table><thead><tr><th>PID</th><th>Role / services</th><th class="num">CPU</th><th class="num">GPU</th><th class="num">RAM</th></tr></thead><tbody>
-    ${items.sort((a,b)=>b.mem-a.mem).map(p=>`<tr class="inst" data-pid="${p.pid}"><td>${p.pid}</td><td class="sub">${esc((p.services||[]).map(s=>s.display).join(", ")||(p.windows||[])[0]||(p.role||"").split(":")[0]||(p.parent_name&&p.parent_name.toLowerCase()!==p.name.toLowerCase()?"Main process":"")||p.user||"")}</td><td class="num">${p.cpu.toFixed(1)}%</td><td class="num">${p.gpu>=0.1?p.gpu.toFixed(1)+"%":"–"}</td><td class="num">${fmtB(p.mem)}</td></tr>`).join("")}
+    ${items.sort((a,b)=>b.mem-a.mem).map(p=>`<tr class="inst" data-pid="${esc(p.pid)}"><td><button type="button" class="linkbtn" aria-label="Details of process ${esc(p.pid)}">${esc(p.pid)}</button></td><td class="sub">${esc((p.services||[]).map(s=>s.display).join(", ")||(p.windows||[])[0]||(p.role||"").split(":")[0]||(p.parent_name&&p.parent_name.toLowerCase()!==p.name.toLowerCase()?"Main process":"")||p.user||"")}</td><td class="num">${p.cpu.toFixed(1)}%</td><td class="num">${p.gpu>=0.1?p.gpu.toFixed(1)+"%":"–"}</td><td class="num">${fmtB(p.mem)}</td></tr>`).join("")}
   </tbody></table></div>` + servicesBlock(svcs) + fileBlock(g);
   $("d-body").querySelectorAll("tr.inst").forEach(tr=>tr.onclick=()=>openPid(+tr.dataset.pid));
   render();
 }
 
+let detailSeq=0; // a late answer must not be drawn over a newer view of the panel
 async function openPid(pid){
   const p=data.processes.find(x=>x.pid===pid);
   if(!p) return toast("The process no longer exists.");
-  selected={type:"pid",pid};
+  selected={type:"pid",pid}; const seq=++detailSeq;
   headerFor(p, `PID ${pid} · ${p.category}${p.user?" · user "+p.user:""}`);
   const started = p.started ? new Date(p.started*1000).toLocaleString("en-GB") : "–";
   $("d-body").innerHTML = explainBlock(p) + `
@@ -628,25 +736,27 @@ async function openPid(pid){
   if($("killBtn")) $("killBtn").onclick = () => askKill(p);
   render();
   try{
-    const d = await (await api("/api/details?pid="+pid)).json();
-    if(!selected||selected.pid!==pid) return;
+    const d = await getJson("/api/details?pid="+pid);
+    if(seq!==detailSeq||!selected||selected.pid!==pid) return;
     if(d.error){ $("d-run").innerHTML=`<div>Status</div><div>${esc(d.error)}</div>`; return; }
-    const link = x => `<a data-pid="${x.pid}">${esc(x.name||"protected process")} (${x.pid})</a>`;
+    const link = x => `<button type="button" class="linkbtn" data-pid="${esc(x.pid)}">${esc(x.name||"protected process")} (${esc(x.pid)})</button>`;
     $("d-run").innerHTML = `
       <div>Started</div><div>${started}${p.started?` (${fmtDur(Date.now()/1000-p.started)} ago)`:""}</div>
       <div>User</div><div>${esc(p.user||"–")}</div>
       <div>Priority</div><div>${esc(d.priority)}</div>
-      <div>Total CPU time</div><div>${d.cpu_time}s</div>
-      <div>Handles</div><div>${p.handles}</div>
+      <div>Total CPU time</div><div>${esc(d.cpu_time)}s</div>
+      <div>Handles</div><div>${esc(p.handles)}</div>
       <div>Started by</div><div class="list">${d.parent?link(d.parent):"–"}</div>
-      <div>Child processes</div><div class="list">${d.children.length?d.children.map(link).join(", "):"none"}</div>
+      <div>Child processes</div><div class="list">${asList(d.children).length?asList(d.children).map(link).join(", "):"none"}</div>
       <div>Working directory</div><div>${esc(d.cwd||"–")}</div>`;
     if(d.cmdline) $("d-run").insertAdjacentHTML("afterend",`<div style="margin-top:10px"><div class="sub" style="margin-bottom:4px">Command line</div><code>${esc(d.cmdline)}</code></div>`);
-    $("d-run").querySelectorAll("a[data-pid]").forEach(a=>a.onclick=()=>openPid(+a.dataset.pid));
-    $("d-net").innerHTML = `<h3>Network connections (${d.connection_count})</h3>` + (d.connections.length
+    $("d-run").querySelectorAll("button[data-pid]").forEach(a=>a.onclick=()=>openPid(+a.dataset.pid));
+    $("d-net").innerHTML = `<h3>Network connections (${esc(d.connection_count)})</h3>` + (asList(d.connections).length
       ? `<div class="conn"><b class="sub">Local</b><b class="sub">Remote</b><b class="sub">Status</b>${d.connections.map(c=>`<div>${esc(c.local)}</div><div>${esc(c.remote||"–")}</div><div>${esc(c.status)}</div>`).join("")}</div>`
       : `<div class="sub">No open network connections.</div>`);
-  }catch(e){}
+  }catch(e){
+    if(seq===detailSeq&&selected?.pid===pid) $("d-run").innerHTML=`<div>Status</div><div>The details could not be read.</div>`;
+  }
 }
 function updateRes(p){
   const el=$("d-res"); if(!el) return;
@@ -656,48 +766,54 @@ function askKill(p){
   const warn = p.closable==="caution" ? "This process is useful to the system: ending it can cause problems. " : "";
   $("d-kill").innerHTML=`<h3>Actions</h3><div class="explain">${warn}End <b>${esc(p.name)}</b> (PID ${p.pid})? Any unsaved data will be lost.
     <div style="margin-top:10px;display:flex;gap:8px"><button class="btn danger solid" id="kYes">Yes, end it</button><button class="btn" id="kNo">Cancel</button></div></div>`;
-  $("kNo").onclick=()=>openPid(p.pid);
-  $("kYes").onclick=async()=>{
+  $("kNo").onclick=()=>{ openPid(p.pid); $("killBtn")?.focus(); };
+  $("kYes").onclick=()=>once("kill "+p.pid,async()=>{
     $("kYes").disabled=true;
-    let r; try{ r=await post("/api/kill",{pid:p.pid,name:p.name,started:p.started}); }catch(e){ r={message:"Server unreachable."}; }
-    toast(r.message); if(r.ok) closeDrawer(); else if($("kYes")) $("kYes").disabled=false;
-  };
+    const r=await post("/api/kill",{pid:p.pid,name:p.name,started:p.started});
+    toast(r.message);
+    if(selected?.type!=="pid"||selected.pid!==p.pid) return; // the panel shows something else by now
+    if(r.ok) closeDrawer(); else if($("kYes")) $("kYes").disabled=false;
+  });
+  $("kNo").focus();
 }
 
 // ---------- network test
+let netRun=null; // opening the panel again while a test runs waits for that one
 async function openNetwork(){
   selected={type:"net"};
   const ico=$("d-ico"); ico.className="ico"; ico.textContent="🌐"; ico.style.background="#0e9f8e";
   $("d-title").textContent="Network test"; $("d-sub").textContent="Connection stability and DNS server comparison";
-  $("drawer").classList.add("open");
-  $("d-body").innerHTML=`<div class="explain">Test in progress: about 10 seconds and less than 15 KB of traffic. Avoid heavy downloads in the meantime, or the jitter will look higher than it really is.</div>`;
+  openDrawer(); const seq=++detailSeq;
+  $("d-body").innerHTML=`<div class="explain" role="status">Test in progress: about 10 seconds and less than 15 KB of traffic. Avoid heavy downloads in the meantime, or the jitter will look higher than it really is.</div>`;
   render();
   let r;
-  try{ r=await (await api("/api/network")).json(); }
-  catch(e){ if(selected?.type==="net") $("d-body").innerHTML=`<div class="alert">Test failed: the server is not responding.</div>`; return; }
-  if(selected?.type!=="net") return;
+  netRun ||= getJson("/api/network",90000).finally(()=>{ netRun=null; });
+  try{ r=await netRun; if(!r.stability) throw new Error("answer"); }
+  catch(e){ if(seq===detailSeq&&selected?.type==="net") $("d-body").innerHTML=`<div class="alert" role="alert">Test failed: the server did not answer correctly.</div>`; return; }
+  if(seq!==detailSeq||selected?.type!=="net") return;
+  announce("Network test completed.");
   const ms=v=>v==null?"–":v.toFixed(1)+" ms";
   const a=r.adapter||{};
   const duplex=a.duplex||"";
   $("d-body").innerHTML=`
   <div class="sec"><h3>Connection stability</h3>
-    <ul class="facts"><li class="${r.stability_verdict[0]}">${esc(r.stability_verdict[1])}</li></ul>
+    <ul class="facts"><li class="${esc(r.stability_verdict[0])}">${esc(r.stability_verdict[1])}</li></ul>
     <table style="margin-top:8px"><thead><tr><th>Destination</th><th class="num">Lost</th><th class="num">Min</th><th class="num">Avg</th><th class="num">Max</th><th class="num">Jitter</th></tr></thead><tbody>
-    ${r.stability.map(s=>`<tr><td>${esc(s.label)}<div class="sub">${s.ip}</div></td><td class="num ${s.lost?"hot":""}">${s.lost}/${s.sent}</td><td class="num">${ms(s.min)}</td><td class="num">${ms(s.avg)}</td><td class="num">${ms(s.max)}</td><td class="num ${s.jitter>15?"hot":""}">${ms(s.jitter)}</td></tr>`).join("")}
+    ${r.stability.map(s=>`<tr><td>${esc(s.label)}<div class="sub">${esc(s.ip)}</div></td><td class="num ${s.lost?"hot":""}">${esc(s.lost)}/${esc(s.sent)}</td><td class="num">${ms(s.min)}</td><td class="num">${ms(s.avg)}</td><td class="num">${ms(s.max)}</td><td class="num ${s.jitter>15?"hot":""}">${ms(s.jitter)}</td></tr>`).join("")}
     </tbody></table></div>
   <div class="sec"><h3>DNS servers, fastest first</h3>
-    <ul class="facts"><li class="${r.dns_verdict[0]}">${esc(r.dns_verdict[1])}</li></ul>
+    <ul class="facts"><li class="${esc(r.dns_verdict[0])}">${esc(r.dns_verdict[1])}</li></ul>
     <table style="margin-top:8px"><thead><tr><th>#</th><th>Server</th><th class="num">Avg</th><th class="num">Median</th><th class="num">Max</th><th class="num">Failed</th></tr></thead><tbody>
-    ${[...r.dns].sort((x,y)=>(x.rank||99)-(y.rank||99)).map(d=>`<tr class="${d.current?"sel":""}" style="cursor:default"><td>${d.rank||"–"}</td><td>${esc(d.label)}<div class="sub">${d.ip}</div></td><td class="num">${ms(d.avg)}</td><td class="num">${ms(d.median)}</td><td class="num">${ms(d.max)}</td><td class="num ${d.failed?"hot":""}">${d.failed}</td></tr>`).join("")}
+    ${[...r.dns].sort((x,y)=>(x.rank||99)-(y.rank||99)).map(d=>`<tr class="${d.current?"sel":""}" style="cursor:default"><td>${esc(d.rank||"–")}</td><td>${esc(d.label)}<div class="sub">${esc(d.ip)}</div></td><td class="num">${ms(d.avg)}</td><td class="num">${ms(d.median)}</td><td class="num">${ms(d.max)}</td><td class="num ${d.failed?"hot":""}">${esc(d.failed)}</td></tr>`).join("")}
     </tbody></table></div>
   ${a.iface?`<div class="sec"><h3>Network adapter</h3><div class="kv">
     <div>Interface</div><div>${esc(a.iface)}</div>
-    <div>Link</div><div>${a.speed>=1000?(a.speed/1000)+" Gbit/s":a.speed+" Mbit/s"}${duplex?" · "+esc(duplex)+" duplex":""}</div>
-    <div>Receive / send errors</div><div class="${a.errin+a.errout?"hot":""}">${a.errin} / ${a.errout}</div>
-    <div>Dropped packets</div><div class="${a.dropin+a.dropout?"hot":""}">${a.dropin} / ${a.dropout}</div>
+    <div>Link</div><div>${a.speed>=1000?(a.speed/1000)+" Gbit/s":esc(a.speed)+" Mbit/s"}${duplex?" · "+esc(duplex)+" duplex":""}</div>
+    <div>Receive / send errors</div><div class="${a.errin+a.errout?"hot":""}">${esc(a.errin)} / ${esc(a.errout)}</div>
+    <div>Dropped packets</div><div class="${a.dropin+a.dropout?"hot":""}">${esc(a.dropin)} / ${esc(a.dropout)}</div>
     <div>Since startup</div><div>↓ ${fmtB(a.rx_total)} · ↑ ${fmtB(a.tx_total)}</div></div></div>`:""}
   <div class="sec"><h3>How to read the numbers</h3><ul class="facts">${r.notes.map(n=>`<li>${esc(n)}</li>`).join("")}</ul>
-    <div class="sub" style="margin-top:8px">Duration ${r.duration} s · about ${r.traffic_kb} KB of traffic generated · ${new Date(r.time*1000).toLocaleTimeString("en-GB")}</div></div>
+    <div class="sub" style="margin-top:8px">Duration ${esc(r.duration)} s · about ${esc(r.traffic_kb)} KB of traffic generated · ${new Date(r.time*1000).toLocaleTimeString("en-GB")}</div></div>
   <div class="sec"><button class="btn" id="netAgain">↻ Run the test again</button></div>`;
   $("netAgain").onclick=openNetwork;
 }
@@ -709,12 +825,19 @@ const VIEWS=["proc","health","audit","clean","tools","journal"];
 function setView(v){
   if(!VIEWS.includes(v)) v="proc";
   view=v;
+  if(v==="proc") render();
   VIEWS.forEach(x=>{ $("view-"+x).hidden = x!==v; });
-  document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("on", t.dataset.view===v));
+  document.querySelectorAll(".tab").forEach(t=>{ const on=t.dataset.view===v; t.classList.toggle("on",on); t.setAttribute("aria-selected",on); t.tabIndex=on?0:-1; });
   ({health:()=>{ loadHealth(); loadHistory(); }, audit:loadAudit, clean:()=>{ loadClean(); loadBig(); }, tools:loadTools, journal:loadJournal})[v]?.();
   try{ localStorage.setItem("monitor.view", v); }catch(e){}
 }
 document.querySelectorAll(".tab").forEach(t=>t.onclick=()=>setView(t.dataset.view));
+document.querySelector(".tabs").addEventListener("keydown",e=>{
+  const i=VIEWS.indexOf(view), n=VIEWS.length;
+  const to={ArrowRight:(i+1)%n, ArrowLeft:(i+n-1)%n, Home:0, End:n-1}[e.key];
+  if(to===undefined) return;
+  e.preventDefault(); setView(VIEWS[to]); $("tab-"+VIEWS[to]).focus();
+});
 $("hbadge").onclick=()=>setView("health");
 
 // ---------- system health
@@ -727,33 +850,29 @@ $("h-mode").onchange=()=>{ $("h-windbg-l").hidden = $("h-mode").value!=="full"; 
 $("h-run").onclick=async()=>{
   const q=new URLSearchParams({mode:$("h-mode").value, days:$("h-days").value, lang:$("h-lang").value, windbg:$("h-windbg").checked?"install":"skip"});
   $("h-run").disabled=true;
-  try{
-    const r=await (await api("/api/health/run?"+q,{method:"POST"})).json();
-    if(!r.ok) toast(r.message||"Could not start the analysis.");
-  }catch(e){ toast("Server unreachable."); }
+  await once("h-run",async()=>{ const r=await post("/api/health/run?"+q); if(!r.ok){ toast(r.msg||"Could not start the analysis."); $("h-run").disabled=false; } });
   loadHealth();
 };
 $("h-reports").onchange=()=>loadReport($("h-reports").value);
 
 async function loadHealth(){
-  clearTimeout(healthTimer);
-  try{ health=await (await api("/api/health")).json(); renderHealth(); }catch(e){}
+  try{ health=await getJson("/api/health"); if(view==="health") renderHealth(); }catch(e){}
   const st=health?.job?.state;
-  if(view==="health") healthTimer=setTimeout(loadHealth, ["starting","running","cancelling"].includes(st)?1500:15000);
+  if(view==="health") later("health", loadHealth, ["starting","running","cancelling"].includes(st)?1500:15000);
 }
 
 function renderHealth(){
   const s=health.sentinel, order=["gpu","whea","crash","bsod"];
-  $("h-cards").innerHTML = s.ok===false && s.error ? `<div class="alert">Event log not readable: ${esc(s.error)}</div>` : order.map(k=>{
+  setHtml($("h-cards"), s.ok===false && s.error ? `<div class="alert">Event log not readable: ${esc(s.error)}</div>` : order.map(k=>{
     const c=s.cats[k]; if(!c) return "";
-    return `<div class="hcard ${c.boot?"bad":""}"><div class="sub">${esc(c.label)}</div><div class="n">${c.boot}</div>
-      <div class="sub" style="font-size:12px">since startup · ${c.week} in the last 7 days${c.last?` · last ${fmtTs(c.last)}`:""}</div></div>`;
-  }).join("");
-  const rec=(s.recent||[]).slice(0,10);
-  $("h-recent").innerHTML = rec.length ? `<div class="tbl-wrap"><table><thead><tr><th>When</th><th>Type</th><th>Source</th><th>Message</th></tr></thead><tbody>
-    ${rec.map(r=>`<tr><td style="white-space:nowrap">${fmtTs(r.ts)}${r.since_boot?' <span class="sev HIGH">since startup</span>':""}</td><td>${esc(r.label)}</td><td style="white-space:nowrap">${esc(r.provider)} ${r.id}</td><td class="sub">${esc(r.msg||"(no message)")}</td></tr>`).join("")}
+    return `<div class="hcard ${c.boot?"bad":""}"><div class="sub">${esc(c.label)}</div><div class="n">${esc(c.boot)}</div>
+      <div class="sub" style="font-size:12px">since startup · ${esc(c.week)} in the last 7 days${c.last?` · last ${fmtTs(c.last)}`:""}</div></div>`;
+  }).join(""));
+  const rec=asList(s.recent).slice(0,10);
+  setHtml($("h-recent"), rec.length ? `<div class="tbl-wrap"><table><thead><tr><th>When</th><th>Type</th><th>Source</th><th>Message</th></tr></thead><tbody>
+    ${rec.map(r=>`<tr><td style="white-space:nowrap">${fmtTs(r.ts)}${r.since_boot?' <span class="sev HIGH">since startup</span>':""}</td><td>${esc(r.label)}</td><td style="white-space:nowrap">${esc(r.provider)} ${esc(r.id)}</td><td class="sub">${esc(r.msg||"(no message)")}</td></tr>`).join("")}
     </tbody></table></div><div class="sub" style="margin-top:6px">Updated ${fmtTs(s.updated)}. Showing the latest 10 events from the last 7 days.</div>`
-    : `<div class="sub">${s.ok?"No critical events in the last 7 days.":s.error?"Events not available: the event log could not be read.":"Reading events…"}</div>`;
+    : `<div class="sub">${s.ok?"No critical events in the last 7 days.":s.error?"Events not available: the event log could not be read.":"Reading events…"}</div>`);
 
   // analysis in progress
   const j=health.job, running = j && ["starting","running","cancelling"].includes(j.state);
@@ -763,19 +882,20 @@ function renderHealth(){
     const el=Math.round(((j.finished||Date.now()/1000)-j.started));
     const pct = j.state==="done" ? 100 : Math.round(100*(j.step||0)/(j.total||8));
     const label={starting:"Waiting for permission",running:"Running",cancelling:"Stopping…",done:"Completed",error:"Error",cancelled:"Canceled"}[j.state]||j.state;
-    html = `<div class="prog"><i style="width:${pct}%"></i></div>
-      <div class="ctl" style="justify-content:space-between"><div><b>${label}</b> · ${j.mode==="full"?"full analysis":"quick analysis"} · ${fmtDur(el)}${j.text?` · <span class="sub">${esc(j.text)}${j.state==="running"?` (step ${j.step}/${j.total})`:""}</span>`:""}</div>
+    if(j.state!==lastJobState || j.state==="running") announce(`Crash analysis: ${label}${j.state==="running"?`, step ${j.step} of ${j.total}`:""}`);
+    html = `<div class="prog" role="progressbar" aria-label="Crash analysis" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${esc(pct)}"><i style="width:${esc(pct)}%"></i></div>
+      <div class="ctl" style="justify-content:space-between"><div><b>${label}</b> · ${j.mode==="full"?"full analysis":"quick analysis"} · ${fmtDur(el)}${j.text?` · <span class="sub">${esc(j.text)}${j.state==="running"?` (step ${esc(j.step)}/${esc(j.total)})`:""}</span>`:""}</div>
       ${j.state==="running"?`<button class="btn danger" id="h-cancel">Stop</button>`:""}</div>
       ${j.message?`<div class="${j.state==="error"?"alert":"notice"}" style="margin:8px 0 0">${esc(j.message)}</div>`:""}`;
   }
-  $("h-job").innerHTML=html;
-  if($("h-cancel")) $("h-cancel").onclick=async()=>{ const r=await (await api("/api/health/cancel",{method:"POST"})).json(); toast(r.message); loadHealth(); };
+  setHtml($("h-job"), html);
+  if($("h-cancel")) $("h-cancel").onclick=()=>once("h-cancel",async()=>{ const r=await post("/api/health/cancel"); toast(r.msg); loadHealth(); });
 
   // saved reports
   const reps=health.reports||[];
   $("h-report-panel").hidden=!reps.length;
   const sel=$("h-reports"), cur=sel.value;
-  sel.innerHTML = reps.map(r=>`<option value="${esc(r.id)}">${fmtIso(r.generated)} · ${r.mode==="full"?"full":"quick"} · ${esc(r.days)} days · ${esc(String(r.lang).toUpperCase())}${r.high?` · ${r.high} severe`:""}</option>`).join("");
+  setHtml(sel, reps.map(r=>`<option value="${esc(r.id)}">${fmtIso(r.generated)} · ${r.mode==="full"?"full":"quick"} · ${esc(r.days)} days · ${esc(String(r.lang).toUpperCase())}${r.high?` · ${esc(r.high)} severe`:""}</option>`).join(""));
   const justDone = j && j.state==="done" && lastJobState && lastJobState!=="done";
   lastJobState = j?.state || null;
   const want = justDone ? j.id : (cur && reps.some(r=>r.id===cur) ? cur : reps[0]?.id);
@@ -784,8 +904,11 @@ function renderHealth(){
 
 async function loadReport(id){
   shownReport=id; reportCat="all"; showMinor=false;
-  try{ reportData=await (await api("/api/health/report?id="+encodeURIComponent(id))).json(); }catch(e){ reportData=null; }
-  renderReport();
+  let d=null;
+  try{ d=await getJson("/api/health/report?id="+encodeURIComponent(id)); }catch(e){}
+  if(shownReport!==id) return; // another report was chosen in the meantime
+  reportData=d; renderReport();
+  if(!d) shownReport=null;
 }
 
 function tableFrom(rows){
@@ -800,11 +923,12 @@ function tableFrom(rows){
 
 function renderReport(){
   const r=reportData, el=$("h-report");
-  if(!r||!r.findings){ el.innerHTML=`<div class="alert">Could not read the report.</div>`; return; }
+  if(!r||!r.findings){ el._html=null; el.innerHTML=`<div class="alert">Could not read the report.</div>`; return; }
   const cats=r.cats||{};
-  const evs=(r.events||[]).filter(e=>(reportCat==="all"||e.cat===reportCat)&&(showMinor||e.sev!=="low"));
+  const findings=asList(r.findings), gpuLinks=asList(r.gpuLinks), whea=asList(r.whea), windbg=asList(r.windbg);
+  const evs=asList(r.events).filter(e=>(reportCat==="all"||e.cat===reportCat)&&(showMinor||e.sev!=="low"));
   const lbl=r.labels||{};
-  el.innerHTML=`
+  setHtml(el, `
     <div class="sub" style="margin-top:6px">${esc(r.computer)} · ${esc(r.model)} · ${fmtIso(r.generated)} · last ${esc(r.days)} days · ${r.mode==="full"?"full analysis":"quick analysis"} · duration ${fmtDur(r.duration||0)} · Crash Analyzer ${esc(r.version)}</div>
     <div class="main-hyp">${esc(r.main)}</div>
     <div class="ctl" style="margin-bottom:12px">
@@ -812,54 +936,70 @@ function renderReport(){
       <a class="btn" href="/api/health/file?id=${encodeURIComponent(r.id)}&name=REPORT.txt&k=${READ_KEY}" target="_blank" rel="noopener">Text version</a>
       <button class="btn" id="h-open">📁 Open folder / ZIP to send</button>
     </div>
-    <div class="ctl" style="margin-bottom:12px">${(r.kpis||[]).map(k=>`<span class="chip" style="cursor:default"><span class="dot" style="background:${esc(k.color)}"></span><b>${k.count}</b>&nbsp;${esc(k.label)}</span>`).join("")}</div>
-    <div class="sec"><h3>Findings and what to do (${r.findings.length})</h3>
-      ${r.findings.map(f=>`<div class="find ${esc(f.sev)}"><span class="sev ${esc(f.sev)}">${esc(lbl[f.sev]||f.sev)}</span><b>${esc(f.title)}</b>
+    <div class="ctl" style="margin-bottom:12px">${asList(r.kpis).map(k=>`<span class="chip" style="cursor:default"><span class="dot" style="background:${esc(k.color)}"></span><b>${esc(k.count)}</b>&nbsp;${esc(k.label)}</span>`).join("")}</div>
+    <div class="sec"><h3>Findings and what to do (${findings.length})</h3>
+      ${findings.map(f=>`<div class="find ${esc(f.sev)}"><span class="sev ${esc(f.sev)}">${esc(lbl[f.sev]||f.sev)}</span><b>${esc(f.title)}</b>
         <p class="sub">${esc(f.detail)}</p><p><b>What to do:</b> ${esc(f.action)}</p>
-        <div class="ctl" style="font-size:12.5px">${f.link&&cats[f.link]?`<a href="#" data-cat="${esc(f.link)}">Show ${cats[f.link].count} related event${cats[f.link].count===1?"":"s"} ↓</a>`:""}${f.url?`<a href="${esc(f.url)}" target="_blank" rel="noopener">Search on Google ↗</a>`:""}</div></div>`).join("")}
+        <div class="ctl" style="font-size:12.5px">${f.link&&cats[f.link]?`<a href="#" data-cat="${esc(f.link)}">Show ${esc(cats[f.link].count)} related event${cats[f.link].count===1?"":"s"} ↓</a>`:""}${safeUrl(f.url)?`<a href="${esc(f.url)}" target="_blank" rel="noopener">Search on Google ↗</a>`:""}</div></div>`).join("")}
     </div>
-    ${(r.gpuLinks||[]).length?`<div class="sec"><h3>Graphics card PCIe link</h3>${tableFrom(r.gpuLinks)}</div>`:""}
-    ${(r.whea||[]).length?`<div class="sec"><h3>WHEA hardware errors by device</h3>${tableFrom(r.whea)}</div>`:""}
-    ${(r.windbg||[]).length?`<div class="sec"><h3>WinDbg dump analysis</h3>${tableFrom(r.windbg)}</div>`:""}
+    ${gpuLinks.length?`<div class="sec"><h3>Graphics card PCIe link</h3>${tableFrom(gpuLinks)}</div>`:""}
+    ${whea.length?`<div class="sec"><h3>WHEA hardware errors by device</h3>${tableFrom(whea)}</div>`:""}
+    ${windbg.length?`<div class="sec"><h3>WinDbg dump analysis</h3>${tableFrom(windbg)}</div>`:""}
     ${r.tests&&Object.keys(r.tests).length?`<div class="sec"><h3>Tests run</h3><div class="kv">${Object.entries(r.tests).map(([k,v])=>`<div>${esc(k)}</div><div>${esc(v)}</div>`).join("")}</div></div>`:""}
     <div class="sec" id="h-events"><h3>Events (newest first)</h3>
       <div class="ctl" style="margin-bottom:8px">
         <button class="chip ${reportCat==="all"?"on":""}" data-cat="all">All</button>
-        ${Object.entries(cats).filter(([k,c])=>c.count).map(([k,c])=>`<button class="chip ${reportCat===k?"on":""}" data-cat="${esc(k)}"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.label)} ${c.count}</button>`).join("")}
+        ${Object.entries(cats).filter(([k,c])=>c.count).map(([k,c])=>`<button class="chip ${reportCat===k?"on":""}" data-cat="${esc(k)}"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.label)} ${esc(c.count)}</button>`).join("")}
         <label class="sub"><input type="checkbox" id="h-minor" ${showMinor?"checked":""}> also show minor events</label>
       </div>
       ${evs.length?`<div class="tbl-wrap"><table><thead><tr><th>When</th><th>Category</th><th>Event</th><th></th></tr></thead><tbody>
         ${evs.slice(0,300).map(e=>`<tr><td style="white-space:nowrap">${fmtIso(e.when)}</td><td style="white-space:nowrap"><span class="dot" style="background:${esc(cats[e.cat]?.color||"#888")}"></span>${esc(cats[e.cat]?.label||e.cat)}</td>
-          <td><b>${esc(e.title)}</b>${e.detail?`<div class="sub" style="font-size:12px">${esc(e.detail)}</div>`:""}</td><td>${e.url?`<a href="${esc(e.url)}" target="_blank" rel="noopener">Google ↗</a>`:""}</td></tr>`).join("")}
+          <td><b>${esc(e.title)}</b>${e.detail?`<div class="sub" style="font-size:12px">${esc(e.detail)}</div>`:""}</td><td>${safeUrl(e.url)?`<a href="${esc(e.url)}" target="_blank" rel="noopener">Google ↗</a>`:""}</td></tr>`).join("")}
       </tbody></table></div>${evs.length>300?`<div class="sub" style="margin-top:6px">Showing 300 of ${evs.length} events: the full report contains all of them.</div>`:""}`
       :`<div class="sub">No ${showMinor?"":"major "}events in this category.</div>`}
-    </div>`;
-  el.querySelectorAll("[data-cat]").forEach(a=>a.onclick=ev=>{ ev.preventDefault(); reportCat=a.dataset.cat; renderReport(); $("h-events").scrollIntoView({behavior:"smooth"}); });
+    </div>`);
+  el.querySelectorAll("[data-cat]").forEach(a=>a.onclick=ev=>{ ev.preventDefault(); reportCat=a.dataset.cat; renderReport(); $("h-events").scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"}); });
   $("h-minor").onchange=()=>{ showMinor=$("h-minor").checked; renderReport(); };
-  $("h-open").onclick=async()=>{ await api("/api/health/open?id="+encodeURIComponent(r.id),{method:"POST"}); };
+  $("h-open").onclick=()=>once("h-open",async()=>{ const o=await post("/api/health/open?id="+encodeURIComponent(r.id)); if(!o.ok) toast(o.msg||"The folder could not be opened."); });
 }
 // ---------- shared helpers
 async function post(url, body){
-  const r=await api(url,{method:"POST",headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined});
-  return r.json();
+  let r, d={};
+  try{ r=await api(url,{method:"POST",headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined}); }
+  catch(e){ return {ok:false, msg:"Server unreachable.", message:"Server unreachable."}; }
+  try{ d=await r.json(); }catch(e){}
+  const msg=d.msg||d.message||(r.ok?"":`The server answered with an error (HTTP ${r.status}).`);
+  return {...d, ok:r.ok&&d.ok!==false, msg, message:msg};
 }
+let modalN=0;
 function modal(title, html, okLabel="Confirm", cancelLabel="Cancel"){
   return new Promise(resolve=>{
-    const bg=document.createElement("div"); bg.className="modal-bg";
-    bg.innerHTML=`<div class="modal" role="dialog" aria-modal="true"><h3>${esc(title)}</h3><div>${html}</div>
-      <div class="ctl" style="justify-content:flex-end;margin-top:16px">${cancelLabel?`<button class="btn" data-r="0">${esc(cancelLabel)}</button>`:""}<button class="btn primary" data-r="1">${esc(okLabel)}</button></div></div>`;
+    const opener=document.activeElement, key=opener&&focusKey(opener), id="modal-t"+(++modalN);
+    const bg=document.createElement("dialog"); bg.className="modal"; bg.setAttribute("aria-labelledby",id);
+    bg.innerHTML=`<h3 id="${id}">${esc(title)}</h3><div>${html}</div>
+      <div class="ctl modal-acts">${cancelLabel?`<button class="btn" data-r="0">${esc(cancelLabel)}</button>`:""}<button class="btn primary" data-r="1">${esc(okLabel)}</button></div>`;
     document.body.appendChild(bg);
-    const done=ok=>{ resolve(ok?bg:null); setTimeout(()=>bg.remove(),0); };
+    let finished=false;
+    const done=ok=>{
+      if(finished) return; finished=true;
+      bg.close(); bg.remove();
+      const back=opener&&opener.isConnected ? opener : [...document.querySelectorAll(opener?.tagName||"button")].find(x=>focusKey(x)===key);
+      back?.focus({preventScroll:true});
+      resolve(ok?bg:null);
+    };
     bg.querySelectorAll("[data-r]").forEach(b=>b.onclick=()=>done(b.dataset.r==="1"));
-    bg.addEventListener("click",e=>{ if(e.target===bg) done(false); });
-    bg.querySelector("[data-r='1']").focus();
+    bg.addEventListener("cancel",e=>{ e.preventDefault(); done(false); });
+    bg.addEventListener("close",()=>done(false));
+    bg.addEventListener("click",e=>{ if(e.target===bg){ const b=bg.getBoundingClientRect(); if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom) done(false); } });
+    bg.showModal();
+    bg.querySelector(cancelLabel?"[data-r='0']":"[data-r='1']").focus();
   });
 }
 function linkHtml(l){
   return /^https:\/\//.test(l.uri) ? `<a class="linkbtn" href="${esc(l.uri)}" target="_blank" rel="noopener">${esc(l.label)} ↗</a>`
     : `<button class="linkbtn" data-uri="${esc(l.uri)}">${esc(l.label)} ↗</button>`;
 }
-function wireLinks(root){ root.querySelectorAll("[data-uri]").forEach(b=>b.onclick=()=>post("/api/open",{uri:b.dataset.uri})); }
+function wireLinks(root){ root.querySelectorAll("[data-uri]").forEach(b=>b.onclick=()=>once("open",async()=>{ const r=await post("/api/open",{uri:b.dataset.uri}); if(!r.ok) toast(r.msg||"Could not open that page."); })); }
 const fmtDate = t => new Date(t*1000).toLocaleString("en-GB",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"});
 
 // ---------- sentinel history (stacked bars per day + journal markers)
@@ -876,7 +1016,7 @@ function tip(html, x, y){
 }
 async function loadHistory(){
   $("hist").innerHTML=`<div class="sub">Reading history…</div>`;
-  try{ histData=await (await api("/api/health/history?days="+$("hist-days").value)).json(); }catch(e){ histData=null; }
+  try{ histData=await getJson("/api/health/history?days="+$("hist-days").value, 90000); }catch(e){ histData=null; }
   renderHist();
 }
 $("hist-days").onchange=loadHistory;
@@ -940,33 +1080,32 @@ function renderHist(){
 let auditData=null, auditTimer=null, actIndex=[];
 const ST={ok:["✓","OK"],info:["ℹ","To review"],warn:["⚠","Recommended"],bad:["✖","Problem"]};
 async function loadAudit(){
-  clearTimeout(auditTimer);
-  try{ auditData=await (await api("/api/audit")).json(); renderAudit(); }catch(e){}
-  if(auditData?.running) auditTimer=setTimeout(loadAudit,1500);
+  try{ auditData=await getJson("/api/audit"); renderAudit(); }catch(e){}
+  if(auditData?.running) later("audit", loadAudit, 1500);
 }
-$("a-refresh").onclick=async()=>{ await post("/api/audit/refresh"); auditData&&(auditData.running=true); renderAudit(); setTimeout(loadAudit,800); };
+$("a-refresh").onclick=()=>once("a-refresh",async()=>{ const r=await post("/api/audit/refresh"); if(!r.ok){ toast(r.msg); return; } auditData&&(auditData.running=true); renderAudit(); later("audit",loadAudit,800); });
 $("a-showok").onchange=renderAudit;
 function renderAudit(){
   const a=auditData; if(!a) return;
   const c=a.counts||{}, todo=(c.warn||0)+(c.bad||0);
   $("tabAuditCnt").hidden=!todo; $("tabAuditCnt").textContent=todo;
   if(view!=="audit") return;
-  $("a-counts").innerHTML = a.running && !a.items.length ? `<span class="sub">Checking (10-20 seconds)…</span>` :
+  setHtml($("a-counts"), a.running && !a.items.length ? `<span class="sub">Checking (10-20 seconds)…</span>` :
     ["bad","warn","info","ok"].map(s=>`<span class="st ${s}">${ST[s][0]} ${c[s]||0} ${ST[s][1].toLowerCase()}</span>`).join("")
     + `<span class="sub">${a.running?"· updating…":a.updated?"· checked at "+new Date(a.updated*1000).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"}):""}</span>`
-    + (a.error?`<span class="alert" style="margin:0">${esc(a.error)}</span>`:"");
+    + (a.error?`<span class="alert" style="margin:0">${esc(a.error)}</span>`:""));
   const showOk=$("a-showok").checked; actIndex=[];
-  $("a-groups").innerHTML=(a.groups||[]).map(g=>{
+  setHtml($("a-groups"), (a.groups||[]).map(g=>{
     const items=a.items.filter(i=>i.group===g && (showOk||i.status!=="ok"));
     const extra = g==="Startup" ? startupTable(a.startup||[]) : "";
     if(!items.length && !extra) return "";
     const okHidden=a.items.filter(i=>i.group===g&&i.status==="ok").length;
     return `<section class="panel"><h2>${esc(g)}</h2>${!items.length?`<div class="sub">All OK${okHidden?` (${okHidden} item${okHidden===1?"":"s"})`:""}.</div>`:""}
-      ${items.map(i=>`<div class="chk-row"><div><span class="st ${i.status}">${ST[i.status][0]} ${ST[i.status][1]}</span></div>
+      ${items.map(i=>`<div class="chk-row"><div><span class="st ${esc(i.status)}">${(ST[i.status]||ST.info).join(" ")}</span></div>
         <div><div class="t">${esc(i.title)}</div>${i.value?`<div class="v">${esc(i.value)}</div>`:""}<div class="why">${esc(i.why)}</div></div>
         <div class="acts">${i.actions.map(ac=>{ actIndex.push({...ac,item:i.title}); return `<button class="btn${ac.recommended&&i.status!=="ok"?" primary":""}" data-a="${actIndex.length-1}">${esc(ac.label)}${ac.admin?'<span class="adm" title="Requires administrator permission (UAC)">UAC</span>':""}</button>`; }).join("")}
           ${i.links.map(linkHtml).join("")}</div></div>`).join("")}${extra}</section>`;
-  }).join("");
+  }).join(""));
   $("a-groups").querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>runActions([actIndex[+b.dataset.a]]));
   $("a-groups").querySelectorAll("[data-su]").forEach(b=>b.onclick=()=>{
     const s=(a.startup||[])[+b.dataset.su];
@@ -978,13 +1117,13 @@ function startupTable(list){
   if(!list.length) return "";
   return `<details style="margin-top:10px" ${view==="audit"&&document.querySelector("#a-groups details[open]")?"open":""}><summary class="sub" style="cursor:pointer;padding:6px 0">All startup programs (${list.length}) · enable or disable</summary>
     <div class="tbl-wrap"><table><thead><tr><th></th><th>Program</th><th>Command</th><th>Applies to</th></tr></thead><tbody>
-    ${list.map((s,i)=>`<tr><td><button class="switch ${s.enabled?"on":""}" data-su="${i}" title="${s.enabled?"Enabled: click to disable":"Disabled: click to enable"}" aria-pressed="${!!s.enabled}"></button></td>
+    ${list.map((s,i)=>`<tr><td><button class="switch ${s.enabled?"on":""}" data-su="${i}" aria-label="${esc(s.name)}: start with Windows" title="${s.enabled?"Enabled: click to disable":"Disabled: click to enable"}" aria-pressed="${!!s.enabled}"></button></td>
       <td><b>${esc(s.name)}</b>${s.exists===false?' <span class="st warn">file missing</span>':""}${s.signature&&s.signature!=="Valid"&&s.exists?` <span class="st warn">${s.signature==="NotSigned"?"not signed":"invalid signature"}</span>`:""}</td>
       <td class="sub" style="max-width:420px;word-break:break-all">${esc(s.command)}</td><td style="white-space:nowrap">${s.scope==="HKCU"?"this user":"all users"}${s.admin?'<span class="adm">UAC</span>':""}</td></tr>`).join("")}
     </tbody></table></div></details>`;
 }
-async function runActions(list, skipConfirm=false){
-  if(!list.length) return;
+function runActions(list, skipConfirm=false){ return list.length ? once("actions",()=>applyActions(list, skipConfirm)) : undefined; }
+async function applyActions(list, skipConfirm){
   const admin=list.some(a=>a.admin), notes=list.map(a=>a.confirm).filter(Boolean);
   if(!skipConfirm){
     const ok=await modal(list.length===1?list[0].label:`Apply ${list.length} changes?`,
@@ -994,14 +1133,13 @@ async function runActions(list, skipConfirm=false){
     if(!ok) return;
   }
   toast(admin?"Waiting for Windows permission…":"Applying…");
-  let r;
-  try{ r=await post("/api/actions/run",{uids:list.map(a=>a.uid)}); }catch(e){ toast("Server unreachable."); return; }
+  const r=await post("/api/actions/run",{uids:list.map(a=>a.uid)});
   const res=r.results||[{ok:false,msg:r.msg}], bad=res.filter(x=>!x.ok), unsaved=res.filter(x=>x.ok&&!x.journal);
   if(unsaved.length) await modal("Changes not saved in the Journal", unsaved.map(u=>`<div class="alert" style="margin:6px 0">${esc(u.msg)}</div>`).join(""), "OK", null);
   if(bad.length) await modal("Some changes failed", bad.map(b=>`<div class="alert" style="margin:6px 0">${esc(b.msg||b.id)}</div>`).join(""), "OK", null);
   else if(!unsaved.length) toast(res.length===1?"Change applied. You can undo it from the Journal.":`${res.length} changes applied. You can undo them from the Journal.`);
   if(auditData) auditData.running=true;
-  setTimeout(loadAudit,1200);
+  later("audit",loadAudit,1200);
 }
 $("a-apply").onclick=async()=>{
   const a=auditData; if(!a||!a.items) return;
@@ -1018,25 +1156,24 @@ $("a-apply").onclick=async()=>{
 // ---------- cleanup
 let cleanData=null, cleanTimer=null, cleanSel=new Set();
 async function loadClean(){
-  clearTimeout(cleanTimer);
-  try{ cleanData=await (await api("/api/cleanup")).json(); renderClean(); }catch(e){}
-  if(cleanData?.scanning||cleanData?.busy) cleanTimer=setTimeout(loadClean,2000);
+  try{ cleanData=await getJson("/api/cleanup"); renderClean(); }catch(e){}
+  if(view==="clean"&&(cleanData?.scanning||cleanData?.busy)) later("clean", loadClean, 2000);
 }
-$("c-rescan").onclick=async()=>{ await post("/api/cleanup/scan"); cleanData&&(cleanData.scanning=true); renderClean(); setTimeout(loadClean,1500); };
+$("c-rescan").onclick=()=>once("c-scan",async()=>{ const r=await post("/api/cleanup/scan"); if(!r.ok){ toast(r.msg); return; } cleanData&&(cleanData.scanning=true); renderClean(); later("clean",loadClean,1500); });
 $("c-rec").onclick=()=>{ cleanSel=new Set((cleanData?.items||[]).filter(i=>i.recommended&&!i.open&&i.size).map(i=>i.id)); renderClean(); };
 function renderClean(){
   const c=cleanData; if(!c||view!=="clean") return;
   $("c-total").textContent = c.items.length ? fmtB(c.total) : "…";
   $("c-status").textContent = c.busy ? "Cleaning…" : c.scanning ? "Calculating sizes (up to a minute)…" : c.updated ? "Calculated at "+new Date(c.updated*1000).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"}) : "";
   const groups=[...new Set(c.items.map(i=>i.group))];
-  $("c-groups").innerHTML=groups.map(g=>`<section class="panel"><h2>${esc(g)}</h2>
+  setHtml($("c-groups"), groups.map(g=>`<section class="panel"><h2>${esc(g)}</h2>
     ${c.items.filter(i=>i.group===g).map(i=>`<div class="chk-row" style="grid-template-columns:28px 1fr auto">
       <div>${i.open?"":`<input type="checkbox" data-c="${esc(i.id)}" ${cleanSel.has(i.id)?"checked":""} ${c.busy?"disabled":""} aria-label="${esc(i.title)}">`}</div>
       <div><div class="t">${esc(i.title)}${i.admin?'<span class="adm" title="Requires administrator permission (UAC)">UAC</span>':""}${i.close.length?` <span class="st warn">close ${esc(i.close.join(", "))} first</span>`:""}${i.recommended&&!i.open?' <span class="st ok">recommended</span>':""}</div>
         ${i.note?`<div class="why">${esc(i.note)}</div>`:""}</div>
-      <div class="acts"><div class="big" style="font-size:17px">${i.size==null?"—":fmtB(i.size)}</div>${i.nototal&&!i.open?'<div class="sub" style="font-size:11.5px">virtual disk size</div>':""}${i.open?`<button class="btn" data-co="${esc(i.id)}">Open folder</button>`:""}</div></div>`).join("")}</section>`).join("");
+      <div class="acts"><div class="big" style="font-size:17px">${i.size==null?"—":fmtB(i.size)}</div>${i.nototal&&!i.open?'<div class="sub" style="font-size:11.5px">virtual disk size</div>':""}${i.open?`<button class="btn" data-co="${esc(i.id)}">Open folder</button>`:""}</div></div>`).join("")}</section>`).join(""));
   $("c-groups").querySelectorAll("[data-c]").forEach(cb=>cb.onchange=()=>{ cb.checked?cleanSel.add(cb.dataset.c):cleanSel.delete(cb.dataset.c); updateCleanBtn(); });
-  $("c-groups").querySelectorAll("[data-co]").forEach(b=>b.onclick=()=>post("/api/cleanup/open?id="+encodeURIComponent(b.dataset.co)));
+  $("c-groups").querySelectorAll("[data-co]").forEach(b=>b.onclick=()=>once("c-open",async()=>{ const r=await post("/api/cleanup/open?id="+encodeURIComponent(b.dataset.co)); if(!r.ok) toast(r.msg||"The folder could not be opened."); }));
   updateCleanBtn();
 }
 function updateCleanBtn(){
@@ -1045,7 +1182,7 @@ function updateCleanBtn(){
   $("c-run").disabled=!sel.length||!!cleanData?.busy;
   $("c-run").textContent=sel.length?`Clean ${sel.length} item${sel.length===1?"":"s"}${sz?` (${fmtB(sz)})`:""}`:"Clean";
 }
-$("c-run").onclick=async()=>{
+$("c-run").onclick=()=>once("c-run",async()=>{
   const sel=(cleanData?.items||[]).filter(i=>cleanSel.has(i.id)); if(!sel.length) return;
   const admin=sel.some(i=>i.admin), close=[...new Set(sel.flatMap(i=>i.close))];
   const ok=await modal("Clean the selected items?",
@@ -1055,31 +1192,30 @@ $("c-run").onclick=async()=>{
      <p class="sub">${admin?"Windows will ask for administrator permission. ":""}Some operations (DISM, Docker compaction) can take several minutes.</p>`, "Clean");
   if(!ok) return;
   cleanData.busy=true; renderClean(); toast(admin?"Waiting for Windows permission…":"Cleaning…");
-  let r; try{ r=await post("/api/cleanup/run",{ids:sel.map(i=>i.id)}); }catch(e){ toast("Server unreachable."); return; }
-  cleanSel.clear();
-  if(r.results) await modal(`Freed ${fmtB(r.freed||0)}`, `<div class="tbl-wrap"><table><tbody>${r.results.map(x=>`<tr><td>${x.ok?"✓":"✖"} ${esc(x.title)}</td><td class="num">${fmtB(x.freed)}</td><td class="sub">${esc(x.msg||"")}</td></tr>`).join("")}</tbody></table></div>`, "OK", null);
+  const r=await post("/api/cleanup/run",{ids:sel.map(i=>i.id)});
+  if(r.results) cleanSel.clear();
+  if(r.results) await modal(`Freed ${fmtB(r.freed||0)}`, `<div class="tbl-wrap"><table><tbody>${r.results.map(x=>`<tr><td>${x.ok?"✓":"✖"} ${esc(x.title)}</td><td class="num">${x.ok&&!x.freed&&/not measured/.test(x.msg||"")?"—":fmtB(x.freed)}</td><td class="sub">${esc(x.msg||"")}</td></tr>`).join("")}</tbody></table></div>`, "OK", null);
   else await modal("Cleanup not performed", `<div class="alert">${esc(r.msg||"Error")}</div>`, "OK", null);
   loadClean();
-};
+});
 
 // ---------- large files
 let bfData=null, bfTimer=null, bfSel=new Set(), bfOpen=new Set(), bfKey="";
 async function loadBig(){
-  clearTimeout(bfTimer);
   const first=!bfData;
-  try{ bfData=await (await api("/api/bigfiles")).json(); if(first&&bfData.updated&&$("bf-min").querySelector(`option[value="${bfData.threshold}"]`)) $("bf-min").value=String(bfData.threshold); renderBig(); }catch(e){}
-  if(bfData?.scanning||bfData?.busy) bfTimer=setTimeout(loadBig,1500);
+  try{ bfData=await getJson("/api/bigfiles"); if(first&&bfData.updated&&$("bf-min").querySelector(`option[value="${bfData.threshold}"]`)) $("bf-min").value=String(bfData.threshold); renderBig(); }catch(e){}
+  if(view==="clean"&&(bfData?.scanning||bfData?.busy)) later("big", loadBig, 1500);
 }
-$("bf-scan").onclick=async()=>{
-  let r; try{ r=await post("/api/bigfiles/scan",{min:+$("bf-min").value}); }catch(e){ toast("Server unreachable."); return; }
+$("bf-scan").onclick=()=>once("bf-scan",async()=>{
+  const r=await post("/api/bigfiles/scan",{min:+$("bf-min").value});
   if(!r.ok){ toast(r.msg||"Search not started."); return; }
-  bfSel.clear(); if(bfData){ bfData.scanning=true; bfData.progress={files:0,dirs:0,dir:"",elapsed:0}; } renderBig(); setTimeout(loadBig,800);
-};
-$("bf-cancel").onclick=async()=>{ await post("/api/bigfiles/cancel"); toast("Stopping: the results found so far stay visible."); };
+  bfSel.clear(); if(bfData){ bfData.scanning=true; bfData.progress={files:0,dirs:0,dir:"",elapsed:0}; } renderBig(); later("big",loadBig,800);
+});
+$("bf-cancel").onclick=()=>once("bf-cancel",async()=>{ const r=await post("/api/bigfiles/cancel"); toast(r.ok?"Stopping: the results found so far stay visible.":r.msg||"Nothing to stop."); });
 function bfRow(i, orph){
   const badges=[i.is_dir?'<span class="st">folder</span>':"", i.admin?'<span class="adm" title="Requires administrator permission (UAC)">UAC</span>':"",
     i.in_use?'<span class="st warn">in use</span>':"", i.warn?`<span class="st ${i.deletable?"warn":"bad"}">${esc(i.warn)}</span>`:"",
-    orph&&i.deletable&&!i.admin&&!i.bin_ok?'<span class="st info">too large for the Recycle Bin</span>':"", orph&&i.admin&&i.deletable?'<span class="st info">permanent deletion</span>':""].filter(Boolean).join(" ");
+    orph&&i.deletable&&!i.admin&&!i.bin_ok?'<span class="st info">does not fit in the Recycle Bin</span>':"", orph&&i.admin&&i.deletable?'<span class="st info">permanent deletion</span>':""].filter(Boolean).join(" ");
   return `<div class="chk-row" style="grid-template-columns:${orph?"28px ":""}1fr auto">
     ${orph?`<div>${i.deletable?`<input type="checkbox" data-bf="${esc(i.path)}" ${bfSel.has(i.path)?"checked":""} ${bfData.busy||bfData.scanning||i.in_use?"disabled":""} aria-label="${esc(i.name)}">`:""}</div>`:""}
     <div><div class="t">${esc(i.name)} ${badges}</div>
@@ -1090,6 +1226,8 @@ function bfRow(i, orph){
 function renderBig(force){
   const b=bfData; if(!b||view!=="clean") return;
   const p=b.progress||{};
+  if(b.scanning||b.busy) announce(b.busy?"Deleting large files…":"Searching for large files…");
+  else if(said==="Deleting large files…"||said==="Searching for large files…") announce("Large files: finished.");
   $("bf-scan").disabled=!!b.scanning||!!b.busy; $("bf-cancel").hidden=!b.scanning;
   $("bf-total").textContent=b.updated?fmtB(b.total):"—";
   $("bf-status").textContent = b.busy ? "Deleting…"
@@ -1097,7 +1235,7 @@ function renderBig(force){
     : b.error ? `The search stopped because of an error: ${b.error}`
     : b.updated ? `${b.partial?"Search stopped, partial results":"Search completed"} at ${new Date(b.updated*1000).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})} in ${Math.round(p.elapsed||0)} s: ${(p.files||0).toLocaleString("en-US")} files on ${(b.drives||[]).join(", ")}, threshold ${fmtB(b.threshold)}`
     : "No search run yet: click “Search”.";
-  if(!b.updated){ $("bf-groups").innerHTML=""; return; }
+  if(!b.updated){ setHtml($("bf-groups"),""); return; }
   // while searching, only the status line changes: the list is redrawn when the results change
   const key=`${b.updated}|${!!b.busy}|${!!b.scanning}|${(b.orphans||[]).length}`;
   if(!force&&key===bfKey&&$("bf-groups").childElementCount){ updateBigBtn(); return; }
@@ -1108,14 +1246,14 @@ function renderBig(force){
     <div class="ctl"><button class="btn" id="bf-selall" ${o.some(i=>i.deletable&&!i.in_use)?"":"disabled"}>Select all</button><button class="btn danger" id="bf-del" disabled>Delete</button></div></div>
     ${o.length?o.map(i=>bfRow(i,true)).join(""):`<div class="sub" style="margin-top:8px">No leftovers above ${fmtB(b.threshold)}: all good.</div>`}</section>`;
   html+=(b.categories||[]).filter(c=>c.count).map(c=>`<section class="panel"><details data-bfc="${esc(c.id)}" ${bfOpen.has(c.id)?"open":""}>
-    <summary style="cursor:pointer"><span style="font-size:15px;font-weight:600">${esc(c.title)}</span> <span class="sub">· ${c.count} file${c.count===1?"":"s"} · ${fmtB(c.total)}${c.count>c.items.length?` · showing the ${c.items.length} largest`:""}</span></summary>
+    <summary style="cursor:pointer"><span style="font-size:15px;font-weight:600">${esc(c.title)}</span> <span class="sub">· ${esc(c.count)} file${c.count===1?"":"s"} · ${fmtB(c.total)}${c.count>c.items.length?` · showing the ${c.items.length} largest`:""}</span></summary>
     <div class="sub" style="margin:6px 0 2px">${esc(c.note)}</div>${c.items.map(i=>bfRow(i,false)).join("")}</details></section>`).join("");
-  $("bf-groups").innerHTML=html;
+  setHtml($("bf-groups"), html);
   $("bf-groups").querySelectorAll("[data-bf]").forEach(cb=>cb.onchange=()=>{ cb.checked?bfSel.add(cb.dataset.bf):bfSel.delete(cb.dataset.bf); updateBigBtn(); });
-  $("bf-groups").querySelectorAll("[data-bfr]").forEach(bt=>bt.onclick=async()=>{ const r=await post("/api/bigfiles/reveal",{path:bt.dataset.bfr}); if(!r.ok) toast("The file no longer exists: run the search again."); });
+  $("bf-groups").querySelectorAll("[data-bfr]").forEach(bt=>bt.onclick=()=>once("bf-reveal",async()=>{ const r=await post("/api/bigfiles/reveal",{path:bt.dataset.bfr}); if(!r.ok) toast(r.msg||"The file no longer exists: run the search again."); }));
   $("bf-groups").querySelectorAll("[data-bfc]").forEach(d=>d.ontoggle=()=>{ d.open?bfOpen.add(d.dataset.bfc):bfOpen.delete(d.dataset.bfc); });
   $("bf-selall").onclick=()=>{ bfSel=new Set(o.filter(i=>i.deletable&&!i.in_use).map(i=>i.path)); renderBig(true); };
-  $("bf-del").onclick=deleteBig;
+  $("bf-del").onclick=()=>once("bf-del",deleteBig);
   updateBigBtn();
 }
 function updateBigBtn(){
@@ -1131,14 +1269,14 @@ async function deleteBig(){
     `<ul>${sel.map(i=>`<li>${esc(i.name)} <span class="sub">${fmtB(i.size)}${i.admin?" · UAC, permanent":""}</span><br><span class="sub" style="word-break:break-all">${esc(i.path)}</span></li>`).join("")}</ul>
      ${binOk?`<label class="opt"><input type="radio" name="bf-mode" value="recycle" checked><span><b>Move to the Recycle Bin</b><br><span class="sub">Can be recovered until you empty the Recycle Bin.</span></span></label>
      <label class="opt"><input type="radio" name="bf-mode" value="permanent"><span><b>Delete permanently</b><br><span class="sub">Frees the space right away, with no way to recover the files.</span></span></label>`:""}
-     ${nobin.length?`<div class="notice" style="margin:8px 0">Too large for the Recycle Bin, so they will be deleted permanently: ${esc(nobin.map(i=>i.name).join(", "))}.</div>`:""}
+     ${nobin.length?`<div class="notice" style="margin:8px 0">They do not fit in the Recycle Bin, so they will be deleted permanently: ${esc(nobin.map(i=>i.name).join(", "))}.</div>`:""}
      ${admin?`<p class="sub">Windows will ask for administrator permission; protected folders (e.g. the previous Windows installation) can take several minutes.</p>`:""}`, "Delete");
   if(!bg) return;
   const permanent=bg.querySelector("[name=bf-mode]:checked")?.value==="permanent";
   bfData.busy=true; renderBig(); toast(admin?"Waiting for Windows permission…":"Deleting…");
-  let r; try{ r=await post("/api/bigfiles/delete",{paths:sel.map(i=>i.path),permanent}); }catch(e){ toast("Server unreachable."); loadBig(); return; }
-  bfSel.clear();
-  if(r.results) await modal(`Freed ${fmtB(r.freed||0)}`, `<div class="tbl-wrap"><table><tbody>${r.results.map(x=>`<tr><td>${x.ok?"✓":"✖"} ${esc(x.name)}</td><td class="num">${fmtB(x.freed)}</td><td class="sub">${esc(x.msg||"")}</td></tr>`).join("")}</tbody></table></div>`, "OK", null);
+  const r=await post("/api/bigfiles/delete",{paths:sel.map(i=>i.path),permanent});
+  if(r.results) bfSel.clear();
+  if(r.results) await modal([r.freed||!r.binned?`Freed ${fmtB(r.freed||0)}`:"",r.binned?`Moved to the Recycle Bin: ${fmtB(r.binned)}`:""].filter(Boolean).join(" · "), `<div class="tbl-wrap"><table><tbody>${r.results.map(x=>`<tr><td>${x.ok?"✓":"✖"} ${esc(x.name)}</td><td class="num">${fmtB(x.freed||x.binned)}</td><td class="sub">${esc(x.msg||"")}</td></tr>`).join("")}</tbody></table></div>`, "OK", null);
   else await modal("Deletion not performed", `<div class="alert">${esc(r.msg||"Error")}</div>`, "OK", null);
   loadBig(); loadClean();
 }
@@ -1147,117 +1285,148 @@ async function deleteBig(){
 let gameData=null, benchData=null, benchTimer=null, setData=null, gameSaveT=null;
 async function loadTools(){
   try{
-    [gameData,benchData,setData]=await Promise.all(["/api/gamemode","/api/bench","/api/settings"].map(u=>api(u).then(r=>r.json())));
+    [gameData,benchData,setData]=await Promise.all(["/api/gamemode","/api/bench","/api/settings"].map(u=>getJson(u)));
   }catch(e){ return; }
   renderGame(); renderBench(); renderSettings();
 }
 function renderGame(){
   const g=gameData, s=g.settings, st=g.state;
-  $("g-buttons").innerHTML = st.active ? `<button class="btn primary" id="g-off">⏹ Turn off and reopen apps</button>` : `<button class="btn primary" id="g-on">🎮 Turn on game mode</button>`;
+  setHtml($("g-buttons"), st.active ? `<button class="btn primary" id="g-off">⏹ Turn off and reopen apps</button>` : `<button class="btn primary" id="g-on">🎮 Turn on game mode</button>`);
   $("g-state").innerHTML = st.active ? `<div class="notice" style="margin:0">On since ${new Date(st.ts*1000).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})} · RAM freed ${fmtB(st.freed||0)}${st.closed?.length?` · closed: ${esc(st.closed.map(c=>c.name).join(", "))}`:""}${st.docker?" · Docker Desktop":""}${st.wsl?" · WSL":""}</div>`
     : `<div class="sub">${s.apps.length?`Will close: ${esc(s.apps.join(", "))}`:"No programs selected"}${s.docker?" · Docker Desktop":""}${s.wsl?" · WSL":""}.</div>`;
   $("g-docker").checked=s.docker; $("g-wsl").checked=s.wsl; $("g-force").checked=s.force;
   const names=new Map(g.candidates.map(c=>[c.name.toLowerCase(),c]));
   s.apps.forEach(a=>{ if(!names.has(a.toLowerCase())) names.set(a.toLowerCase(),{name:a,mem:0,desc:"not running"}); });
   const chosen=new Set(s.apps.map(a=>a.toLowerCase()));
-  $("g-apps").innerHTML=[...names.values()].length?`<div class="tbl-wrap"><table><tbody>${[...names.values()].map(c=>`<tr><td style="width:30px"><input type="checkbox" data-g="${esc(c.name)}" ${chosen.has(c.name.toLowerCase())?"checked":""}></td><td><b>${esc(c.name)}</b> <span class="sub">${esc(c.desc||"")}</span></td><td class="num">${c.mem?fmtB(c.mem):""}</td></tr>`).join("")}</tbody></table></div>`:`<div class="sub">No heavy programs are open right now.</div>`;
+  setHtml($("g-apps"), [...names.values()].length?`<div class="tbl-wrap"><table><tbody>${[...names.values()].map(c=>`<tr><td style="width:30px"><input type="checkbox" data-g="${esc(c.name)}" aria-label="${esc(c.name)}" ${chosen.has(c.name.toLowerCase())?"checked":""}></td><td><b>${esc(c.name)}</b> <span class="sub">${esc(c.desc||"")}</span></td><td class="num">${c.mem?fmtB(c.mem):""}</td></tr>`).join("")}</tbody></table></div>`:`<div class="sub">No heavy programs are open right now.</div>`);
   $("g-apps").querySelectorAll("[data-g]").forEach(cb=>cb.onchange=saveGame);
   ["g-docker","g-wsl","g-force"].forEach(id=>$(id).onchange=saveGame);
-  if($("g-on")) $("g-on").onclick=async()=>{
+  if($("g-on")) $("g-on").onclick=()=>once("game",async()=>{
+    await flushGame();
+    const s=gameData.settings; // what was just saved, not what was on screen before
     const ok=await modal("Turn on game mode?", `<p>These will be closed: <b>${esc([...s.apps, ...(s.docker?["Docker Desktop"]:[]), ...(s.wsl?["WSL"]:[])].join(", ")||"nothing")}</b>.</p><p class="sub">Save your work in these programs first. When you're done, “Turn off” reopens them.</p>`, "Turn on");
     if(!ok) return; toast("Closing programs…");
-    const r=await post("/api/gamemode/on"); toast(r.msg); loadTools();
-  };
-  if($("g-off")) $("g-off").onclick=async()=>{ const r=await post("/api/gamemode/off"); toast(r.msg); loadTools(); };
+    const r=await post("/api/gamemode/on"); toast(r.msg);
+    const failed=asList(r.report).filter(x=>/will not close|did not |by hand/.test(x));
+    if(failed.length) await modal("Game mode: not everything was closed", `<ul>${failed.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`, "OK", null);
+    await loadTools();
+    $("g-off")?.focus(); // the button that had the focus has been replaced
+  });
+  if($("g-off")) $("g-off").onclick=()=>once("game",async()=>{ const r=await post("/api/gamemode/off"); toast(r.msg); await loadTools(); $("g-on")?.focus(); });
 }
+let gameDirty=false, gameSaving=Promise.resolve();
 function saveGame(){
+  clearTimeout(gameSaveT); gameDirty=true;
+  gameSaveT=setTimeout(flushGame,300);
+}
+function flushGame(){
   clearTimeout(gameSaveT);
-  gameSaveT=setTimeout(async()=>{
-    const apps=[...$("g-apps").querySelectorAll("[data-g]")].filter(c=>c.checked).map(c=>c.dataset.g);
-    const r=await post("/api/gamemode/settings",{apps,docker:$("g-docker").checked,wsl:$("g-wsl").checked,force:$("g-force").checked});
-    gameData.settings=r.settings; renderGame();
-  },300);
+  if(!gameDirty) return gameSaving;
+  gameDirty=false;
+  const apps=[...$("g-apps").querySelectorAll("[data-g]")].filter(c=>c.checked).map(c=>c.dataset.g);
+  const body={apps,docker:$("g-docker").checked,wsl:$("g-wsl").checked,force:$("g-force").checked};
+  return gameSaving=gameSaving.then(async()=>{
+    const r=await post("/api/gamemode/settings",body);
+    if(r.ok&&r.settings) gameData.settings=r.settings;
+    else { toast(r.msg||"Settings not saved."); $("g-apps")._html=null; }
+    renderGame();
+  });
 }
 let benchA=null, benchB=null;
 function renderBench(){
   const b=benchData, st=b.status, res=b.results||[];
-  clearTimeout(benchTimer);
   const running=st&&st.state==="running";
   $("b-run").disabled=running;
-  $("b-status").innerHTML = running ? `<div class="prog"><i style="width:${({CPU:15,memory:45,disk:65,network:90})[st.step]||10}%"></i></div><span class="sub">Running: ${esc(st.step)}… don't use the PC for a few seconds.</span>`
-    : st&&st.state==="error" ? `<div class="alert">${esc(st.msg)}</div>` : "";
-  if(running) benchTimer=setTimeout(async()=>{ benchData=await (await api("/api/bench")).json(); renderBench(); },1500);
-  if(!res.length){ $("b-compare").innerHTML=`<div class="sub">No saved benchmarks.</div>`; return; }
+  setHtml($("b-status"), running ? `<div class="prog"><i style="width:${({CPU:15,memory:45,disk:65,network:90})[st.step]||10}%"></i></div><span class="sub">Running: ${esc(st.step)}… don't use the PC for a few seconds.</span>`
+    : st&&st.state==="error" ? `<div class="alert">${esc(st.msg)}</div>` : "");
+  if(running&&view==="tools") later("bench", loadBench, 1500);
+  if(!res.length){ setHtml($("b-compare"),`<div class="sub">No saved benchmarks.</div>`); return; }
   if(!res.some(r=>r.id===benchB)) benchB=res[0].id;
   if(!res.some(r=>r.id===benchA)||benchA===benchB) benchA=(res.find(r=>r.id!==benchB)||{}).id;
   const A=res.find(r=>r.id===benchA), B=res.find(r=>r.id===benchB);
   const get=(r,k)=>{ if(!r) return null; const [g,f]=k.split("."); return r[g]?.[f]??null; };
   const opt=sel=>res.map(r=>`<option value="${esc(r.id)}" ${r.id===sel?"selected":""}>${esc(r.label)} · ${fmtDate(r.ts)}</option>`).join("");
-  $("b-compare").innerHTML=`<div class="ctl" style="margin-bottom:8px">${A?`<label>Before <select id="b-a">${opt(benchA)}</select></label>`:""}<label>${A?"After":"Result"} <select id="b-b">${opt(benchB)}</select></label></div>
+  setHtml($("b-compare"), `<div class="ctl" style="margin-bottom:8px">${A?`<label>Before <select id="b-a">${opt(benchA)}</select></label>`:""}<label>${A?"After":"Result"} <select id="b-b">${opt(benchB)}</select></label></div>
     <div class="tbl-wrap"><table><thead><tr><th>Metric</th>${A?`<th class="num">Before</th>`:""}<th class="num">${A?"After":"Value"}</th>${A?`<th class="num">Difference</th>`:""}</tr></thead><tbody>
     ${b.metrics.map(m=>{ const a=get(A,m.key), v=get(B,m.key);
       let dl=""; if(A&&a&&v!=null){ const p=(v-a)/a*100, better=m.higher?p>0:p<0; dl=Math.abs(p)<5?`<span class="sub">${p>0?"+":""}${p.toFixed(1)}% (within normal range)</span>`:`<span class="${better?"delta-up":"delta-down"}">${better?"▲ better":"▼ worse"} ${p>0?"+":""}${p.toFixed(1)}%</span>`; }
-      return `<tr><td>${esc(m.label)}</td>${A?`<td class="num">${a??"—"} <span class="sub">${a!=null?esc(m.unit):""}</span></td>`:""}<td class="num">${v??"—"} <span class="sub">${v!=null?esc(m.unit):""}</span></td>${A?`<td class="num">${dl}</td>`:""}</tr>`; }).join("")}
+      return `<tr><td>${esc(m.label)}</td>${A?`<td class="num">${esc(a??"—")} <span class="sub">${a!=null?esc(m.unit):""}</span></td>`:""}<td class="num">${esc(v??"—")} <span class="sub">${v!=null?esc(m.unit):""}</span></td>${A?`<td class="num">${dl}</td>`:""}</tr>`; }).join("")}
     </tbody></table></div>
     ${[A,B].filter(r=>r&&r.load_cpu>20).map(r=>`<div class="notice" style="margin:8px 0 0">“${esc(r.label)}”: the CPU was already ${Math.round(r.load_cpu)}% busy when the run started, so these results are less reliable.</div>`).join("")}
-    <div class="ctl" style="margin-top:8px"><button class="linkbtn" id="b-del">Delete the result “${esc(B.label)}”</button></div>`;
+    <div class="ctl" style="margin-top:8px"><button class="linkbtn" id="b-del">Delete the result “${esc(B.label)}”</button></div>`);
   if($("b-a")) $("b-a").onchange=e=>{ benchA=e.target.value; renderBench(); };
   $("b-b").onchange=e=>{ benchB=e.target.value; renderBench(); };
-  $("b-del").onclick=async()=>{ await post("/api/bench/delete?id="+encodeURIComponent(benchB)); benchB=null; benchData=await (await api("/api/bench")).json(); renderBench(); };
+  $("b-del").onclick=()=>once("b-del",async()=>{ const r=await post("/api/bench/delete?id="+encodeURIComponent(benchB)); if(r.ok) benchB=null; else toast(r.msg||"Not deleted."); await loadBench(); });
 }
-$("b-run").onclick=async()=>{
+async function loadBench(){
+  try{ benchData=await getJson("/api/bench"); renderBench(); }
+  catch(e){ if(view==="tools") later("bench", loadBench, 5000); }
+}
+$("b-run").onclick=()=>once("b-run",async()=>{
   const r=await post("/api/bench/run",{label:$("b-label").value.trim()});
   if(!r.ok){ toast(r.msg); return; }
-  $("b-label").value=""; benchB=null; benchData=await (await api("/api/bench")).json(); renderBench();
-};
+  $("b-label").value=""; benchB=null; await loadBench();
+});
 function renderSettings(){
   const s=setData;
   $("s-auto").classList.toggle("on",!!s.autostart); $("s-auto").setAttribute("aria-pressed",!!s.autostart);
   $("s-info").textContent = (s.tray?"The notification area icon is on. ":"The monitor is currently running without an icon: to get one, use “Start Monitor.bat” or automatic startup. ")+(s.autostart?"Startup command: "+s.command:"");
 }
-$("s-auto").onclick=async()=>{ const r=await post("/api/settings/autostart",{enable:!setData.autostart}); setData.autostart=r.autostart; renderSettings(); toast(r.msg?r.msg:r.autostart?"The monitor will start when you sign in to Windows.":"Automatic startup turned off."); };
+$("s-auto").onclick=()=>once("s-auto",async()=>{ if(!setData) return; const r=await post("/api/settings/autostart",{enable:!setData.autostart}); if(typeof r.autostart==="boolean") setData.autostart=r.autostart; renderSettings(); toast(r.msg?r.msg:r.autostart?"The monitor will start when you sign in to Windows.":"Automatic startup turned off."); });
 
 // ---------- journal
 const KIND={action:"Change",cleanup:"Cleanup",gamemode:"Game mode",bench:"Benchmark",settings:"Setting",note:"Note"};
 async function loadJournal(){
-  let d; try{ d=await (await api("/api/journal")).json(); }catch(e){ return; }
+  let d; try{ d=await getJson("/api/journal"); }catch(e){ return; }
   const es=d.entries||[], warn=(d.error?[d.error]:d.problems||[]).map(p=>`<div class="alert" style="margin:6px 0">${esc(p)}</div>`).join("");
-  $("j-list").innerHTML = warn + (d.error ? "" : es.length ? es.map(e=>`<div class="jrow ${e.undone?"undone":""}">
+  setHtml($("j-list"), warn + (d.error ? "" : es.length ? es.map(e=>`<div class="jrow ${e.undone?"undone":""}">
     <div class="sub">${fmtDate(e.ts)}<br><span class="st ${e.kind==="note"?"info":e.ok?"ok":"bad"}">${esc(KIND[e.kind]||e.kind)}</span></div>
     <div><div class="t">${esc(e.title)}</div>${e.detail&&e.detail!==e.message?`<div class="why">${esc(e.detail)}</div>`:""}
       ${!e.ok?`<div class="why" style="color:var(--bad)">Failed: ${esc(e.message)}</div>`:e.message&&e.message!==e.detail?`<div class="why">${esc(e.message)}</div>`:""}
       ${e.undone?`<div class="why">Undone on ${fmtDate(e.undone)}</div>`:""}</div>
     <div class="acts">${e.undo&&!e.undone?`<button class="btn" data-u="${esc(e.id)}">↶ Undo</button>`:""}${e.kind==="note"?`<button class="linkbtn" data-d="${esc(e.id)}">Delete</button>`:""}</div></div>`).join("")
-    : `<div class="sub">The journal is empty: changes made from the Optimization, Cleanup and Tools tabs will appear here.</div>`);
-  $("j-list").querySelectorAll("[data-u]").forEach(b=>b.onclick=async()=>{
+    : `<div class="sub">The journal is empty: changes made from the Optimization, Cleanup and Tools tabs will appear here.</div>`));
+  $("j-list").querySelectorAll("[data-u]").forEach(b=>b.onclick=()=>once("undo",async()=>{
     const e=es.find(x=>x.id===b.dataset.u);
     if(!await modal("Undo the change?", `<p>${esc(e.title)}</p><p class="sub">The previous value will be restored. Administrator permission may be required.</p>`, "Undo the change", "Leave as is")) return;
     toast("Restoring…");
     const r=await post("/api/journal/undo?id="+encodeURIComponent(e.id));
-    toast(r.msg||(r.ok?"Change undone.":"Undo failed.")); loadJournal();
-  });
-  $("j-list").querySelectorAll("[data-d]").forEach(b=>b.onclick=async()=>{ const r=await post("/api/journal/delete?id="+encodeURIComponent(b.dataset.d)); if(r.msg) toast(r.msg); loadJournal(); });
+    toast(r.msg||(r.ok?"Change undone.":"Undo failed.")); await loadJournal();
+  }));
+  $("j-list").querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>once("j-del",async()=>{ const r=await post("/api/journal/delete?id="+encodeURIComponent(b.dataset.d)); if(!r.ok) toast(r.msg||"Note not deleted."); await loadJournal(); }));
 }
-$("j-add").onclick=async()=>{ const t=$("j-note").value.trim(); if(!t) return; const r=await post("/api/journal/note",{text:t}); if(r.ok) $("j-note").value=""; toast(r.ok?"Note added.":(r.msg||"Note not saved.")); loadJournal(); };
+$("j-add").onclick=()=>once("j-add",async()=>{ const t=$("j-note").value.trim(); if(!t) return; const r=await post("/api/journal/note",{text:t}); if(r.ok) $("j-note").value=""; toast(r.ok?"Note added.":(r.msg||"Note not saved.")); await loadJournal(); });
 $("j-note").addEventListener("keydown",e=>{ if(e.key==="Enter") $("j-add").click(); });
 
-setTimeout(()=>api("/api/audit").then(r=>r.json()).then(d=>{ auditData=d; renderAudit(); if(d.running) setTimeout(()=>{ if(view!=="audit") api("/api/audit").then(r=>r.json()).then(x=>{ auditData=x; renderAudit(); }); },25000); }).catch(()=>{}), 20000);
+later("audit", loadAudit, 20000);
 try{ const v=localStorage.getItem("monitor.view"); if(v&&v!=="proc") setView(v); }catch(e){}
 
+let ticking=false, fails=0;
 async function tick(){
+  if(ticking||document.hidden) return;
+  ticking=true;
   if(!paused){
     try{
-      const d = await (await api("/api/processes")).json();
+      const d = await getJson("/api/processes", 10000);
+      fails=0;
+      if(d.error){ $("staleNote").textContent=`⚠ The monitor could not read the processes: the list may be out of date. ${d.error}`; $("staleNote").hidden=false; }
       if(d.system && d.system.mem_total){
         data = d;
         renderStats(); render();
         if(selected?.type==="pid"){ const p=data.processes.find(x=>x.pid===selected.pid); if(p) updateRes(p); }
       }
-    }catch(e){ $("sub").textContent="⚠ Server unreachable: was the monitor closed?"; }
+    }catch(e){ fails++; }
   }
-  setTimeout(tick, 2000);
+  ticking=false;
+  later("tick", tick, Math.min(30000, 2000*2**Math.min(fails,4)));
 }
-tick();
+document.addEventListener("visibilitychange", ()=>{
+  if(document.hidden) return;
+  const run=[...deferred]; deferred.clear();
+  run.filter(([n])=>n!=="tick").forEach(([,fn])=>fn());
+  tick();
+});
+later("tick", tick, 0);
 </script>
 </body>
 </html>

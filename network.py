@@ -257,22 +257,42 @@ def dns_test():
 
 # ---------------------------------------------------------------- full report
 
-def _stability_verdict(rows):
+def _ipv6_only():
+    """True if Windows has a route to the IPv6 internet but none to IPv4. A UDP connect sends nothing."""
+    def routed(family, address):
+        try:
+            with socket.socket(family, socket.SOCK_DGRAM) as s:
+                s.connect((address, 53))
+            return True
+        except OSError:
+            return False
+    return routed(socket.AF_INET6, "2606:4700:4700::1111") and not routed(socket.AF_INET, "1.1.1.1")
+
+
+_IPV6_ONLY = "This connection has no IPv4 route (IPv6 only). This test only measures IPv4, so it cannot judge it."
+
+
+def _stability_verdict(rows, dns_answers=False):
     internet = [r for r in rows if r["label"] != "Home router" and r["avg"] is not None]
     home = next((r for r in rows if r["label"] == "Home router"), None)
     if not internet:
+        if _ipv6_only():
+            return "info", _IPV6_ONLY
+        if dns_answers:
+            return "warn", ("No server answers to ping, but DNS servers do: ping is probably blocked (VPN, firewall or provider), "
+                            "so stability cannot be measured.")
         return "bad", "No internet server is responding: the connection appears to be down."
     lost = sum(r["lost"] for r in internet)
     sent = sum(r["sent"] for r in internet)
     jitter = max(r["jitter"] for r in internet)
     avg = min(r["avg"] for r in internet)
     loss_pct = lost / sent * 100 if sent else 0
+    if loss_pct == 0 and jitter < 5:  # the router alone may skip a ping: it gives them low priority
+        return "ok", f"Stable connection: no packets lost, latency of {avg} ms is practically constant (jitter {jitter} ms)."
     if home and home["avg"] is not None and (home["lost"] or home["jitter"] > 5):
         return "warn", (f"The problem is inside your home network: packets are already being lost, or latency fluctuates, on the way to the router "
                         f"(jitter {home['jitter']} ms). Check the cable, or the Wi-Fi if you are using it.")
-    if loss_pct == 0 and jitter < 5:
-        return "ok", f"Stable connection: no packets lost, latency of {avg} ms is practically constant (jitter {jitter} ms)."
-    if loss_pct <= 2 and jitter < 15:
+    if (lost <= 1 or loss_pct <= 2) and jitter < 15:  # one packet out of forty is already 2.5%
         return "warn", (f"Good connection with some fluctuation: {lost} of {sent} packets lost, jitter {jitter} ms. "
                         "This is normal under load (downloads or streaming in progress); if it happens on an idle network, report it to your provider.")
     return "bad", (f"Unstable connection: {loss_pct:.0f}% of packets lost and jitter of {jitter} ms. "
@@ -282,6 +302,10 @@ def _stability_verdict(rows):
 def _dns_verdict(rows, current):
     ranked = sorted((r for r in rows if r.get("rank")), key=lambda r: r["rank"])
     if not ranked:
+        if _ipv6_only():
+            return "info", _IPV6_ONLY
+        if any(r["ok"] for r in rows):
+            return "warn", "DNS servers answer only now and then: too many queries got no reply to compare them. Repeat the test on an idle network."
         return "bad", "No DNS server responded: without DNS, websites cannot be opened by name."
     best = ranked[0]
     cur = next((r for r in ranked if r["current"]), None)
@@ -304,7 +328,7 @@ def run_test(pings=20):
     t0 = time.time()
     stability = stability_test(pings)
     dns_rows, current = dns_test()
-    lvl_s, txt_s = _stability_verdict(stability)
+    lvl_s, txt_s = _stability_verdict(stability, dns_answers=any(r["ok"] for r in dns_rows))
     lvl_d, txt_d = _dns_verdict(dns_rows, current)
     return {
         "time": t0, "duration": round(time.time() - t0, 1),

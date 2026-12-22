@@ -34,7 +34,7 @@ public static class SafeTree {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern uint GetFinalPathNameByHandleW(SafeFileHandle h, StringBuilder path, uint size, uint flags);
   [DllImport("ntdll.dll")] static extern int RtlAdjustPrivilege(int privilege, bool enable, bool thread, out bool previous);
   const int Size = 65536;
-  static SafeFileHandle Open(string path, uint access) { return CreateFileW(path, access, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero); } // BACKUP_SEMANTICS | OPEN_REPARSE_POINT
+  static SafeFileHandle Open(string path, uint access, uint share = 7) { return CreateFileW(path, access, share, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero); } // BACKUP_SEMANTICS | OPEN_REPARSE_POINT
   static bool IsAt(SafeFileHandle h, string path) {
     StringBuilder real = new StringBuilder(33000);
     uint n = GetFinalPathNameByHandleW(h, real, 33000, 0);
@@ -59,14 +59,39 @@ public static class SafeTree {
     } finally { Marshal.FreeHGlobal(buffer); }
     return names;
   }
-  static bool Delete(string path) {
+  static bool Delete(string path) { return Clear(path, long.MaxValue); }
+  // Whatever was created or changed after `newest` (file time) stays, with the folders that contain it
+  static bool Clear(string path, long newest) {
     using (SafeFileHandle h = Open(path, 0x110080)) { // DELETE | SYNCHRONIZE | FILE_READ_ATTRIBUTES
       if (h.IsInvalid || !IsAt(h, path)) return false;
       int attributes;
       if (!Attributes(h, out attributes)) return false;
-      if ((attributes & 0x410) == 0x10) foreach (string name in Names(path)) Delete(path + "\\" + name);
+      if (newest != long.MaxValue) { long[] info = Info(h); if (info == null || info[0] > newest || info[1] > newest) return false; }
+      if ((attributes & 0x410) == 0x10) foreach (string name in Names(path)) Clear(path + "\\" + name, newest);
       if (!IsAt(h, path)) return false;
-      return SetFileInformationByHandle(h, 21, BitConverter.GetBytes(0x13), 4) || SetFileInformationByHandle(h, 4, new byte[] { 1 }, 1);
+      return Dispose(h);
+    }
+  }
+  static bool Dispose(SafeFileHandle h) {
+    return SetFileInformationByHandle(h, 21, BitConverter.GetBytes(0x13), 4) || SetFileInformationByHandle(h, 4, new byte[] { 1 }, 1);
+  }
+  // Creation, last change (both as file times), size
+  static long[] Info(SafeFileHandle h) {
+    IntPtr buffer = Marshal.AllocHGlobal(40);
+    try {
+      if (!GetFileInformationByHandleEx(h, 0, buffer, 40)) return null;
+      long created = Marshal.ReadInt64(buffer), written = Marshal.ReadInt64(buffer, 16);
+      return GetFileInformationByHandleEx(h, 1, buffer, 24) ? new long[] { created, written, Marshal.ReadInt64(buffer, 8) } : null;
+    } finally { Marshal.FreeHGlobal(buffer); }
+  }
+  // Deletes a file only if size and last change (Unix nanoseconds) are the expected ones and nobody has it open
+  public static string RemoveSame(string path, long size, long written) {
+    using (SafeFileHandle h = Open(Long(path), 0x110080, 0)) {
+      if (h.IsInvalid) return Marshal.GetLastWin32Error() == 2 ? "ok" : "not deleted: in use or protected";
+      if (!IsAt(h, Long(path))) return "not deleted: the path goes through a link";
+      long[] info = Info(h);
+      if (info == null || info[2] != size || info[1] != written / 100 + 116444736000000000) return "not deleted: it has changed since the search. Run the search again";
+      return Dispose(h) ? "ok" : "not deleted: in use or protected";
     }
   }
   static bool Attributes(SafeFileHandle h, out int attributes) {
@@ -76,6 +101,7 @@ public static class SafeTree {
   }
   static string Long(string path) { return path.StartsWith(@"\\") ? path : @"\\?\" + path; }
   public static bool Remove(string path) { return Delete(Long(path)); }
+  public static bool RemoveOlder(string path, long newest) { return Clear(Long(path), newest); }
   // True if the path is a link or goes through one
   public static bool IsLink(string path) {
     using (SafeFileHandle h = Open(Long(path), 0x80)) {
@@ -89,11 +115,26 @@ public static class SafeTree {
 '@
 function Test-Link($p) { [SafeTree]::IsLink($p) }
 function Remove-Tree($p) { [void][SafeTree]::Remove($p) }
+function Remove-Old($p) { [void][SafeTree]::RemoveOlder($p, (Get-Date).AddDays(-1).ToFileTime()) }
 """
 LOCAL = os.environ.get("LOCALAPPDATA", "")
 ROAMING = os.environ.get("APPDATA", "")
 PROGRAMDATA = os.environ.get("ProgramData", r"C:\ProgramData")
 HOME = os.path.expanduser("~")
+
+
+def touched(st):
+    """Last change or creation, whichever is later: extracted and copied files keep an old change date."""
+    return max(st.st_mtime, getattr(st, "st_birthtime", st.st_ctime))
+
+
+def freed_by(st, links):
+    """Bytes freed by deleting this name: a file with several names (hard links) counts once all of them have been met."""
+    if st.st_nlink < 2:
+        return st.st_size
+    key = (st.st_dev, st.st_ino)
+    links[key] = links.get(key, 0) + 1
+    return st.st_size if links[key] == st.st_nlink else 0
 
 
 def _which(name):
@@ -109,13 +150,25 @@ def _uv_caches():
     return out
 
 
+def _temp_dir():
+    """%TEMP%, or "" if it points to a folder that holds other things too: a whole drive, the user's profile, Windows."""
+    d = os.environ.get("TEMP", "")
+    if not os.path.isabs(d):
+        return ""
+    d = os.path.realpath(d)  # also turns short names (USER~1) into the real ones
+    inside = os.path.normcase(d).rstrip("\\") + "\\"
+    if os.path.dirname(d) == d or any((os.path.normcase(k) + "\\").startswith(inside) for k in (HOME, WINDIR, LOCAL, ROAMING)):
+        return ""
+    return d
+
+
 # Each entry: id, group, title, folders (for the size), cleanup method, programs to close first,
 # administrator, recommended, note. Entries whose folder does not exist are not shown.
 TARGETS = [
-    {"id": "temp", "group": "Windows", "title": "User temporary files", "paths": [os.environ.get("TEMP", "")],
+    {"id": "temp", "group": "Windows", "title": "User temporary files", "paths": [_temp_dir()],
      "clean": "files", "age": 86400, "note": "Only files older than one day: those in use by open programs are left alone.", "rec": True},
     {"id": "wintemp", "group": "Windows", "title": "Windows temporary files", "paths": [os.path.join(WINDIR, "Temp")],
-     "clean": "ps", "admin": True, "ps": "Get-ChildItem -LiteralPath \"$env:SystemRoot\\Temp\" -Force | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-1) } | ForEach-Object { Remove-Tree $_.FullName }",
+     "clean": "ps", "admin": True, "ps": "Get-ChildItem -LiteralPath \"$env:SystemRoot\\Temp\" -Force | ForEach-Object { Remove-Old $_.FullName }",
      "note": "Only files older than one day.", "rec": True},
     {"id": "crashdumps", "group": "Windows", "title": "Program crash dumps", "paths": [os.path.join(LOCAL, "CrashDumps")],
      "clean": "files", "age": 0, "note": "Only developers need them, to understand a crash that already happened.", "rec": True},
@@ -126,10 +179,10 @@ TARGETS = [
      "clean": "ps", "admin": True, "ps": "Get-ChildItem -LiteralPath \"$env:SystemRoot\\Minidump\" -Filter *.dmp -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath \"$env:SystemRoot\\MEMORY.DMP\" -Force -ErrorAction SilentlyContinue",
      "note": "Crash Analyzer uses them to work out which driver causes the blue screens: delete them only after running an analysis.", "rec": False},
     {"id": "wudownload", "group": "Windows", "title": "Windows Update downloads already installed", "paths": [os.path.join(WINDIR, r"SoftwareDistribution\Download")],
-     "clean": "ps", "admin": True, "ps": "Stop-Service wuauserv, bits -Force -ErrorAction SilentlyContinue; Get-ChildItem -LiteralPath \"$env:SystemRoot\\SoftwareDistribution\\Download\" -Force | ForEach-Object { Remove-Tree $_.FullName }; Start-Service wuauserv, bits -ErrorAction SilentlyContinue",
+     "clean": "ps", "admin": True, "ps": "$run = @(Get-Service wuauserv, bits -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Running' } | ForEach-Object { $_.Name }); try { if ($run) { Stop-Service $run -Force }; Get-ChildItem -LiteralPath \"$env:SystemRoot\\SoftwareDistribution\\Download\" -Force | ForEach-Object { Remove-Tree $_.FullName } } finally { if ($run) { Start-Service $run -ErrorAction SilentlyContinue } }",
      "note": "Windows downloads them again if needed. Do not do this while an update is in progress.", "rec": False},
     {"id": "dism", "group": "Windows", "title": "Superseded Windows components (DISM)", "paths": [], "sizeless": True,
-     "clean": "ps", "admin": True, "ps": "Dism.exe /Online /Cleanup-Image /StartComponentCleanup /Quiet | Out-Null",
+     "clean": "ps", "admin": True, "ps": "Dism.exe /Online /Cleanup-Image /StartComponentCleanup /Quiet | Out-Null; if ($LASTEXITCODE -notin 0, 3010) { throw \"DISM failed (code $LASTEXITCODE)\" }",
      "note": "Removes the old versions of components that updates have replaced. Safe, but it can take 5-15 minutes; afterwards the updates already installed can no longer be uninstalled.", "rec": False},
     {"id": "recycle", "group": "Windows", "title": "Recycle Bin", "paths": [], "recycle": True, "clean": "recycle",
      "note": "Emptying the Recycle Bin permanently deletes the files.", "rec": False},
@@ -172,7 +225,7 @@ def _is_link(path):
         return True
 
 
-def _size(path, max_files=400000):
+def _size(path, max_files=float("inf")):
     if not path or not os.path.exists(path):
         return None
     if os.path.isfile(path):
@@ -180,13 +233,13 @@ def _size(path, max_files=400000):
             return os.path.getsize(path)
         except OSError:
             return 0
-    total, n = 0, 0
+    total, n, links = 0, 0, {}
     for root, dirs, files in os.walk(path, onerror=lambda e: None):
         # os.walk follows junctions (before Python 3.12): the pnpm store contains some pointing to projects
         dirs[:] = [d for d in dirs if not _is_link(os.path.join(root, d))]
         for f in files:
             try:
-                total += os.lstat(os.path.join(root, f)).st_size
+                total += freed_by(os.lstat(os.path.join(root, f)), links)
             except OSError:
                 pass
             n += 1
@@ -207,6 +260,33 @@ def _recycle_size():
     return None
 
 
+def _measure(t, *limit):
+    if t.get("recycle"):
+        return _recycle_size()
+    vals = [_size(p, *limit) for p in t["paths"]]
+    return sum(v for v in vals if v) if any(v is not None for v in vals) else None
+
+
+def _empty_folder(folder, cutoff):
+    """Deletes the files last touched before `cutoff` (None: all of them), then the folders left empty. Links are removed, never followed."""
+    try:
+        entries = list(os.scandir(folder))
+    except OSError:
+        return
+    for entry in entries:
+        try:
+            st = entry.stat(follow_symlinks=False)
+            if cutoff and touched(st) > cutoff:
+                continue
+            if entry.is_dir(follow_symlinks=False) and not st.st_file_attributes & 0x400:
+                _empty_folder(entry.path, cutoff)
+                os.rmdir(entry.path)
+            else:
+                os.unlink(entry.path)
+        except OSError:
+            pass  # in use, or a folder that is not empty: it stays
+
+
 def _running(names):
     low = {n.lower() for n in names}
     return sorted({p.info["name"] for p in psutil.process_iter(["name"]) if (p.info["name"] or "").lower() in low})
@@ -216,6 +296,7 @@ class Cleaner:
     def __init__(self):
         self.lock = threading.Lock()
         self.sizes = {}
+        self.measured = {}  # id -> (time, size) after its last cleanup
         self.updated = 0
         self.scanning = False
         self.busy = None
@@ -232,19 +313,15 @@ class Cleaner:
             if self.scanning:
                 return
             self.scanning = True
+            started = time.time()
         sizes = {}
         try:
             for t in TARGETS:
                 if not self._visible(t):
                     continue
-                if t.get("recycle"):
-                    sizes[t["id"]] = _recycle_size()
-                elif t.get("sizeless"):
-                    sizes[t["id"]] = None
-                else:
-                    vals = [_size(p) for p in t["paths"]]
-                    sizes[t["id"]] = sum(v for v in vals if v) if any(v is not None for v in vals) else None
+                sizes[t["id"]] = _measure(t, 400000)
             with self.lock:
+                sizes.update({i: size for i, (ts, size) in self.measured.items() if i in sizes and ts >= started})
                 self.sizes, self.updated = sizes, time.time()
         finally:
             with self.lock:
@@ -277,29 +354,25 @@ class Cleaner:
             raise RuntimeError("not available while the monitor runs as administrator: this tool is in a folder that any program "
                                "can change. Start the monitor normally and try again")
         if kind == "files":
+            skipped = []
             with as_user():
-                cutoff = time.time() - t.get("age", 0)
+                cutoff = time.time() - t["age"] if t.get("age") else None
                 for p in t["paths"]:
-                    if not p or not os.path.isdir(p) or is_link(p):
+                    if not os.path.isabs(p) or not os.path.isdir(p):
                         continue
-                    for entry in os.scandir(p):
-                        try:
-                            if t.get("age") and entry.stat(follow_symlinks=False).st_mtime > cutoff:
-                                continue
-                            if entry.is_dir(follow_symlinks=False):
-                                shutil.rmtree(entry.path, ignore_errors=True)
-                            else:
-                                os.remove(entry.path)
-                        except OSError:
-                            pass  # file in use: it stays
-            return ""
+                    if is_link(p):
+                        skipped.append(f"{p} is a link to another folder: it was left alone")
+                        continue
+                    # The prefix also handles long paths, and names ending with a dot, which would lead to another file
+                    _empty_folder(p if p.startswith("\\\\") else "\\\\?\\" + os.path.abspath(p), cutoff)
+            return " · ".join(skipped)
         if kind == "cmd":
             cmd = list(t["cmd"])
             exe = _which(cmd[0]) or cmd[0]
             runs = [{t["env_path"]: p} for p in t["paths"] if os.path.isdir(p)] if t.get("env_path") else [{}]
             errors = []
             for extra in runs:
-                r = subprocess.run([exe] + cmd[1:], capture_output=True, text=True, timeout=600, creationflags=CREATE_NO_WINDOW,
+                r = subprocess.run([exe] + cmd[1:], capture_output=True, encoding="utf-8", errors="replace", timeout=600, creationflags=CREATE_NO_WINDOW,
                                    shell=exe.lower().endswith((".cmd", ".bat")), env={**os.environ, **t.get("env", {}), **extra})
                 if r.returncode != 0:
                     out = (r.stderr or r.stdout or f"exit code {r.returncode}").strip()
@@ -311,12 +384,21 @@ class Cleaner:
             docker = _which("docker")
             info = subprocess.run([docker, "info"], capture_output=True, timeout=30, creationflags=CREATE_NO_WINDOW)
             if info.returncode != 0:
-                return "Docker is not running: start Docker Desktop and try again."
+                raise RuntimeError("Docker is not running: start Docker Desktop and try again.")
+            # DOCKER_HOST or the current context can point to another computer
+            host = subprocess.run([docker, "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], capture_output=True, encoding="utf-8",
+                                  errors="replace", timeout=30, creationflags=CREATE_NO_WINDOW)
+            if host.returncode != 0 or not (host.stdout or "").strip().startswith("npipe:"):
+                raise RuntimeError("Docker is connected to another computer: nothing was removed.")
             for args in (["image", "prune", "-a", "-f"], ["builder", "prune", "-a", "-f"]):
-                subprocess.run([docker] + args, capture_output=True, timeout=1800, creationflags=CREATE_NO_WINDOW)
+                r = subprocess.run([docker] + args, capture_output=True, encoding="utf-8", errors="replace", timeout=1800, creationflags=CREATE_NO_WINDOW)
+                if r.returncode != 0:
+                    raise RuntimeError((r.stderr or r.stdout or f"docker {args[0]} prune: exit code {r.returncode}").strip()[:300])
             return "To reclaim the disk space, use “Docker: compact the virtual disk” afterwards."
         if kind == "recycle":
-            ctypes.windll.shell32.SHEmptyRecycleBinW(None, None, 0x1 | 0x2 | 0x4)  # no confirmation, no progress, no sound
+            r = ctypes.windll.shell32.SHEmptyRecycleBinW(None, None, 0x1 | 0x2 | 0x4)  # no confirmation, no progress, no sound
+            if r != 0 and _recycle_size() != 0:  # an empty Recycle Bin gives an error too
+                raise RuntimeError(f"the Recycle Bin was not emptied (code {r & 0xFFFFFFFF:#x})")
             return ""
         if kind in ("ps", "vhd"):
             raise RuntimeError("must be run as a group")
@@ -324,6 +406,8 @@ class Cleaner:
 
     def clean(self, ids):
         chosen = [t for t in TARGETS if t["id"] in ids and t["clean"] != "open"]
+        if not chosen:
+            return {"ok": False, "msg": "Nothing to clean."}
         busy = [n for t in chosen for n in _running(t.get("close", []))]
         if busy:
             return {"ok": False, "msg": "Close first: " + ", ".join(sorted(set(busy)))}
@@ -332,7 +416,7 @@ class Cleaner:
                 return {"ok": False, "msg": "A cleanup is already running."}
             self.busy = [t["id"] for t in chosen]
         try:
-            before = {t["id"]: self.sizes.get(t["id"]) or 0 for t in chosen}
+            before = {t["id"]: _measure(t) for t in chosen}
             results = {}
             ps_items = [t for t in chosen if t["clean"] in ("ps", "vhd")]
             for t in chosen:
@@ -353,18 +437,27 @@ class Cleaner:
                     for i, t in enumerate(ps_items):
                         v = res.get(f"t{i}", "no result")
                         results[t["id"]] = (v == "ok", "" if v == "ok" else v)
-                except runner.RunError as e:
+                except (runner.RunError, OSError) as e:
                     msg = "Permission denied: administrator rights are required." if str(e) == "cancelled" else str(e)
                     for t in ps_items:
                         results[t["id"]] = (False, msg)
-            self.scan()
+            after = {t["id"]: _measure(t) for t in chosen}
+            with self.lock:
+                self.measured.update({i: (time.time(), size) for i, size in after.items()})
+                self.sizes.update(after)
             out, freed_total = [], 0
             for t in chosen:
                 ok, msg = results.get(t["id"], (False, "?"))
-                freed = max(0, before[t["id"]] - (self.sizes.get(t["id"]) or 0))
+                left = after[t["id"]] or 0
+                freed = max(0, (before[t["id"]] or 0) - left)
                 freed_total += freed
-                journal.add("cleanup", f"Cleanup: {t['title']}", f"Freed {freed / 2**20:.0f} MB" + (f" · {msg}" if msg else ""),
-                            before=before[t["id"]], after=self.sizes.get(t["id"]), ok=ok, message=msg)
+                if ok and not msg:
+                    if t.get("sizeless"):
+                        msg = "the space freed is not measured"
+                    elif left >= 2 ** 20 and t["clean"] in ("files", "ps"):
+                        msg = f"{left / 2**20:.0f} MB left in place: in use, protected or too recent"
+                detail = " · ".join(([] if t.get("sizeless") else [f"Freed {freed / 2**20:.0f} MB"]) + ([msg] if msg else []))
+                journal.add("cleanup", f"Cleanup: {t['title']}", detail, before=before[t["id"]] or 0, after=after[t["id"]], ok=ok, message=msg)
                 out.append({"id": t["id"], "title": t["title"], "ok": ok, "msg": msg, "freed": freed})
             return {"ok": all(o["ok"] for o in out), "results": out, "freed": freed_total}
         finally:
@@ -381,11 +474,21 @@ class Cleaner:
 
 # Compacting the Docker virtual disk: closes Docker Desktop and WSL, then Optimize-VHD (Hyper-V) or diskpart
 _VHD_PS = r"""
+$v = $In.vhd
+if (-not [IO.File]::Exists($v)) { throw 'virtual disk not found' }
 Get-Process 'Docker Desktop', 'com.docker.backend', 'com.docker.build' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep 3; wsl.exe --shutdown; Start-Sleep 5
-$v = $In.vhd
 if (Get-Command Optimize-VHD -ErrorAction SilentlyContinue) { Optimize-VHD -Path $v -Mode Full }
-else { "select vdisk file=`"$v`"`nattach vdisk readonly`ncompact vdisk`ndetach vdisk" | diskpart.exe | Out-Null }
+else {
+  $steps = [IO.Path]::Combine($env:TEMP, 'compact.txt')
+  [IO.File]::WriteAllText($steps, "select vdisk file=`"$v`"`r`nattach vdisk readonly`r`ncompact vdisk`r`ndetach vdisk`r`n", [Text.Encoding]::Default)
+  diskpart.exe /s $steps | Out-Null
+  $code = $LASTEXITCODE
+  if ($code) {
+    "select vdisk file=`"$v`"`ndetach vdisk" | diskpart.exe | Out-Null
+    throw "diskpart failed (code $code)"
+  }
+}
 """
 
 cleaner = Cleaner()

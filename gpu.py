@@ -39,24 +39,25 @@ class GpuMonitor:
     }
 
     def __init__(self):
-        self.ok = False
-        self.query = None
-        self.counters = {}
         self.samples = 0
-        self._open()
+        self._next = None
+        self.query, self.counters = self._open() or (None, {})
+        self.ok = self.query is not None
 
     def _open(self):
-        if self.query:
-            _pdh.PdhCloseQuery(self.query)
-        self.query, self.counters = ctypes.c_void_p(), {}
-        if _pdh.PdhOpenQueryW(None, 0, ctypes.byref(self.query)) != 0:
-            return
+        """(query, counters) with a first collection already made, or None."""
+        query, counters = ctypes.c_void_p(), {}
+        if _pdh.PdhOpenQueryW(None, 0, ctypes.byref(query)) != 0:
+            return None
         for key, path in self.COUNTERS.items():
             h = ctypes.c_void_p()
-            if _pdh.PdhAddEnglishCounterW(self.query, path, 0, ctypes.byref(h)) == 0:
-                self.counters[key] = h
-        self.ok = "util" in self.counters
-        _pdh.PdhCollectQueryData(self.query)
+            if _pdh.PdhAddEnglishCounterW(query, path, 0, ctypes.byref(h)) == 0:
+                counters[key] = h
+        if "util" not in counters:
+            _pdh.PdhCloseQuery(query)
+            return None
+        _pdh.PdhCollectQueryData(query)
+        return query, counters
 
     def _array(self, h):
         size, count = wintypes.DWORD(0), wintypes.DWORD(0)
@@ -74,10 +75,14 @@ class GpuMonitor:
         """Returns (per_pid, total). per_pid: {pid: {"gpu": %, "engine": type, "dedicated": B, "shared": B}}"""
         if not self.ok:
             return {}, {"gpu": 0, "engines": {}}
-        # Counters with * only include new processes if the query is recreated: we do it every ~30 s
+        # Counters with * only include new processes if the query is recreated: we do it every ~30 s. The new one is used
+        # from the following sample, because a percentage needs some time between two collections.
+        if self._next:
+            _pdh.PdhCloseQuery(self.query)
+            (self.query, self.counters), self._next = self._next, None
         self.samples += 1
         if self.samples % 15 == 0:
-            self._open()
+            self._next = self._open()
         if _pdh.PdhCollectQueryData(self.query) != 0:
             return {}, {"gpu": 0, "engines": {}}
 
