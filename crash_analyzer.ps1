@@ -1327,7 +1327,7 @@ foreach ($d in $DrvRows) { [void]$txt.AppendLine("  $($d.Driver) - $($d.((L 'Ven
 $txtPath = Join-Path $OutDir 'REPORT.txt'
 [IO.File]::WriteAllText($txtPath, $txt.ToString(), (New-Object Text.UTF8Encoding $true))
 
-# JSON for the PC-control dashboard (stable English keys, text in the chosen language)
+# JSON for the Tweakatoo dashboard (stable English keys, text in the chosen language)
 $zip = if ($NoZip) { $null } else { "$OutDir.zip" }
 function RowsOut($rows) { @($rows | Where-Object { $_ } | ForEach-Object { $o = [ordered]@{}; foreach ($p in $_.PSObject.Properties) { $o[$p.Name] = Iso $p.Value }; $o }) }
 $jsonPath = Join-Path $OutDir 'report.json'

@@ -147,7 +147,7 @@ def confirm(text):
         return False  # one question at a time
     try:
         flags = 0x4 | 0x30 | 0x100 | 0x1000 | 0x10000 | 0x40000  # Yes/No, warning, default No, system modal, foreground, topmost
-        return ctypes.windll.user32.MessageBoxW(None, text, "PC-control (administrator)", flags) == 6
+        return ctypes.windll.user32.MessageBoxW(None, text, "Tweakatoo (administrator)", flags) == 6
     finally:
         _confirm_lock.release()
 

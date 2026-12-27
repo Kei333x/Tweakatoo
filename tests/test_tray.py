@@ -41,6 +41,17 @@ def test_exit_without_changes_shows_no_message():
     assert events == ["exit"] and not icon.messages
 
 
+def test_icon_changes_when_something_needs_attention():
+    calm, alert = tray._icon_image(False), tray._icon_image(True)
+    assert calm.size == alert.size == (64, 64) and calm.mode == "RGBA"
+    assert calm.getpixel((0, 0))[3] == 0 and calm.getpixel((27, 30))[:3] == (252, 251, 247)
+    assert calm.tobytes() != alert.tobytes()
+
+
+def test_automatic_start_keeps_its_registry_name():
+    assert tray.RUN_NAME == "MonitorProcessi"  # another name would leave the old entry behind
+
+
 @pytest.mark.parametrize("count, text", [(0, "no critical errors"), (1, "1 critical event since"), (2, "2 critical events since")])
 def test_status_text(count, text):
     sentinel = type("S", (), {"summary": lambda self: {"ok": True, "error": "", "since_boot": count}})()

@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- Dashboard: a headline in every tab with what matters now; a "Can I close it?" column in the process list, with suspicious programs always at the top; Find (`Ctrl+K`) for tabs, programs and the network test; the list of changes made from the dashboard, with Undo, in the Optimization tab.
+- `BRAND.md`: the name and the mascot are not covered by the MIT license. License of the title font in `docs\OFL-MerriweatherSans.txt`.
 - MIT license (`LICENSE`); the files created by `build_standalone.py` contain its text and `dist\README.txt` warns that the report contains PC data. A table of dependency licenses in the README.
 - `dist\CrashAnalyzer-Quick-EN.bat`, created by `build_standalone.py` together with `CrashAnalyzer.bat`: a portable version that starts without a menu, runs the quick analysis and writes the report in English.
 - README: the `--tray` option among the terminal commands.
@@ -29,6 +31,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Only one monitor can listen on the port; malformed or oversized requests are refused.
 
 ### Changed
+- **The project is now called Tweakatoo** (formerly PC-control), with a new look and a white cockatoo as its mascot, also in the notification-area icon. Data, settings, automatic startup and the `C:\Program Files\PC-control-work` folder keep their names, so nothing has to be set up again.
+- Dashboard: the dark theme is now the default, whatever Windows uses; a button switches to the light one and the choice is remembered. The live numbers are in a column on the left. The usage bars inside the process list are gone.
 - One change or undo at a time, and scripts with administrator rights have a time limit.
 - The Journal keeps up to 5000 entries: notes and changes that can still be undone are never dropped.
 - "Left unused": only files in the real temporary folders of Windows can be deleted; a folder just called `Temp` and generic `.tmp` files are only shown. Interrupted browser downloads are offered after 7 days instead of one; torrent and aria2 downloads, which can be resumed, are never offered. A `.dmp` file is offered only if it really is a crash dump.

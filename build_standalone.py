@@ -115,7 +115,7 @@ def main():
     with open(os.path.join(HERE, "crash_analyzer.ps1"), encoding="utf-8-sig") as f:
         ps = f.read().replace("\r\n", "\n")
     with open(os.path.join(HERE, "LICENSE"), encoding="utf-8") as f:
-        notice = "PC-control - https://github.com/Kei333x/PC-control\n\n" + f.read().strip() + "\n\n"
+        notice = "Tweakatoo - https://github.com/Kei333x/PC-control\n\n" + f.read().strip() + "\n\n"
     os.makedirs(DIST, exist_ok=True)
     # The variables are set after elevation: the elevated process does not inherit the environment of the one that starts it.
     variants = [

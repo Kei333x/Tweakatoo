@@ -35,8 +35,8 @@ function SetHex($k, $n, $hex) {
 function Confirm-Risk($what) {
   # Shown by the elevated script itself: the Journal is a file, its title could hide what the undo really does
   Add-Type -AssemblyName System.Windows.Forms
-  $text = "PC-control is about to $what. This lowers the protection of this PC.`n`nContinue only if you asked for exactly this."
-  if ([Windows.Forms.MessageBox]::Show($text, 'PC-control', 'YesNo', 'Warning', 'Button2', 'DefaultDesktopOnly') -ne 'Yes') { throw 'Cancelled: nothing was changed.' }
+  $text = "Tweakatoo is about to $what. This lowers the protection of this PC.`n`nContinue only if you asked for exactly this."
+  if ([Windows.Forms.MessageBox]::Show($text, 'Tweakatoo', 'YesNo', 'Warning', 'Button2', 'DefaultDesktopOnly') -ne 'Yes') { throw 'Cancelled: nothing was changed.' }
 }
 function RegGet($p, $n, [string[]]$types = @('DWord', 'QWord', 'String', 'ExpandString')) {
   # Only a missing key or value counts as "did not exist": if it cannot be read, or not put back as it was, nothing is changed

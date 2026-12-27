@@ -1,6 +1,8 @@
 <div align="center">
 
-# PC-control
+<img src="docs/tweakatoo.svg" width="112" alt="">
+
+# Tweakatoo
 
 **A local dashboard for Windows 10/11:** processes explained in plain language, system health, reversible optimization and guided cleanup.
 
@@ -15,7 +17,7 @@
 
 <sub>Screenshot with demo data.</sub>
 
-PC-control lists every running process and explains what it does and whether it is safe to close. It watches system health (crashes, blue screens, hardware errors), audits your configuration with fixes you can undo, and cleans caches safely. It runs entirely on your PC (`127.0.0.1` only, no telemetry). The interface is in English; Crash Analyzer reports are available in Italian and English.
+Tweakatoo (formerly PC-control) lists every running process and explains what it does and whether it is safe to close. It watches system health (crashes, blue screens, hardware errors), audits your configuration with fixes you can undo, and cleans caches safely. It runs entirely on your PC (`127.0.0.1` only, no telemetry). The interface is in English; Crash Analyzer reports are available in Italian and English.
 
 ## At a glance
 
@@ -55,9 +57,9 @@ The browser opens at http://127.0.0.1:8765. Alternatively, download the ZIP from
 
 ## Features
 
-- **Live process list** (refreshed every 2-3 seconds), with app icon, CPU, RAM, GPU, disk I/O, threads and PID.
+- **Live process list** (refreshed every 2-3 seconds), with app icon, a "Can I close it?" answer, CPU, RAM, GPU, disk I/O, threads and PID.
 - **"System health" tab**:
-  - an always-on **sentinel**, no administrator rights needed: every minute it counts graphics driver resets, WHEA hardware errors, unexpected shutdowns and blue screens since the last boot and over the last 7 days; an indicator at the top turns red as soon as a critical event appears;
+  - an always-on **sentinel**, no administrator rights needed: every minute it counts graphics driver resets, WHEA hardware errors, unexpected shutdowns and blue screens since the last boot and over the last 7 days; the line under the headline turns yellow as soon as a critical event appears;
   - **crash analysis** in one click (quick or full, period, report language Italian/English): runs Crash Analyzer through a UAC prompt, shows progress and then the results right in the page: main hypothesis, problems with what to do about them, PCIe link of the graphics card, WHEA errors per device, WinDbg analysis, tests and events filterable by category;
   - **saved reports** in `crash_reports\`, reopenable from the dashboard, with the full HTML version, text and ZIP;
   - **history of critical events** (30, 90 or 180 days): stacked bars per day and category, with Journal changes and notes as dashed lines so you can see whether an intervention worked; details on hover and a table view.
@@ -101,7 +103,10 @@ The browser opens at http://127.0.0.1:8765. Alternatively, download the ZIP from
 - **Advanced details**: command line, working directory, priority, total CPU time, handles, network connections.
 - **Grouping by name** (for example all Chrome instances added together), free-text search, category filters, sorting by column.
 - **Process termination** with confirmation; processes critical for Windows cannot be ended.
-- Automatic light/dark theme, layout that also works in narrow windows.
+- **A headline in every tab** that says what matters now, with a button when there is something to do. The cockatoo raises its crest when something needs attention, in the page and in the notification-area icon; what it means is always written too.
+- **Nuts with a paint line**, in Optimization and Journal: whole while a setting is as it was found, broken after a change you can still undo. The changes made from the dashboard are also listed at the top of the Optimization tab, with their Undo button.
+- **Find** (`Ctrl+K`): opens a tab, a running program or the network test from the keyboard.
+- Dark theme by default, light theme with the button at the top right (the choice is remembered); layout that also works in narrow windows.
 
 ## Requirements
 
@@ -198,8 +203,8 @@ The same settings can be given with the environment variables `CRASH_MODE` (`1`/
 - **Local only**: the server listens on `127.0.0.1` and cannot be reached from other computers. There is no telemetry and no report is sent automatically.
 - **When traffic goes out to the internet**, always on your action:
   - network test, DNS comparison and benchmark: pings and DNS queries to public servers (Cloudflare, Google, Quad9, OpenDNS, AdGuard);
-  - online search buttons: they open Google in the browser with the process name or the motherboard model;
-  - full Crash Analyzer analysis with WinDbg: downloads debug symbols from Microsoft servers.
+  - online search buttons: they open Google in the browser with the process name, the motherboard model or, in Crash Analyzer reports, the error or driver to look up; the graphics driver links open the vendor's site;
+  - full Crash Analyzer analysis with WinDbg: downloads debug symbols from Microsoft servers and, if you ask for it, WinDbg itself.
 - **Reversible changes**: before changing a setting the monitor saves the previous value in the Journal, from which you can undo it. Deletions only concern what regenerates on its own or the leftovers you choose, using the Recycle Bin when possible.
 - **Administrator rights**: operations that need them go through an explicit UAC prompt. With `Start as administrator.bat` the whole server runs with elevated privileges: use it only when you need to see protected system processes. In this mode the dashboard opens only from the monitor itself or from its icon, not by typing the address, each change is also confirmed in a Windows dialog, and the cleanups of development tools and Docker and the deletion of large files and leftovers are not available. After reloading the page, open it again from the icon.
 - **Request protection**: every request must come from the dashboard: the server checks the Host and Origin headers and a session key, new at each start, that only the page receives, when it is opened by a program of the same Windows user. Settings that can be changed are a closed list decided by the server.
@@ -242,19 +247,19 @@ Requests to `/api/…` need the `X-Session-Key` header with the key found in the
 | `GET /api/health` | Sentinel (counts and latest events), state of the analysis in progress, list of saved reports |
 | `GET /api/health/report?id=...` | Saved report in JSON format |
 | `GET /api/health/file?id=...&name=REPORT.html` | Report file (`REPORT.html` or `REPORT.txt`) |
-| `POST /api/health/run?mode=quick&lang=it&days=90&windbg=skip` | Starts the analysis with the UAC prompt (one at a time) |
+| `POST /api/health/run?mode=quick&lang=it&days=90&windbg=skip` | Starts the analysis with the UAC prompt (one at a time). `lang` is `en` if omitted, `days` goes from 1 to 365, `windbg` is `skip` or `install` |
 | `POST /api/health/cancel` | Stops the analysis in progress |
 | `POST /api/health/open?id=...` | Opens the report's ZIP or folder in File Explorer |
-| `GET /api/health/history?days=90` | Critical events per day and category, with the Journal markers |
+| `GET /api/health/history?days=90` | Critical events per day and category, with the Journal markers (7-180 days) |
 | `GET /api/audit` · `POST /api/audit/refresh` | PC check-up items and the list of startup programs / new check |
 | `POST /api/actions/run` | Applies one or more changes (JSON body `{"uids":[…]}`, with the `uid` of the actions listed by `GET /api/audit`) |
-| `GET /api/journal` · `POST /api/journal/undo?id=` · `POST /api/journal/note` · `POST /api/journal/delete?id=` | Journal: list, undo, manual notes |
+| `GET /api/journal` · `POST /api/journal/undo?id=` · `POST /api/journal/note` · `POST /api/journal/delete?id=` | Journal: list, undo, manual notes (`{"text":…}`), deletion of an entry |
 | `GET /api/cleanup` · `POST /api/cleanup/scan` · `POST /api/cleanup/run` · `POST /api/cleanup/open?id=` | Cleanup: sizes, recalculation, emptying (`{"ids":[…]}`), opening the folder |
 | `GET /api/bigfiles` · `POST /api/bigfiles/scan` · `POST /api/bigfiles/cancel` · `POST /api/bigfiles/reveal` · `POST /api/bigfiles/delete` | Large files: state and results with progress, start (`{"min":bytes}`), stop, opening in File Explorer (`{"path":…}`), deletion of only the "left unused" items from the last search (`{"paths":[…],"permanent":false}`), with the space `freed` and the space moved to the Recycle Bin (`binned`) |
 | `GET /api/gamemode` · `POST /api/gamemode/settings` · `POST /api/gamemode/on` · `POST /api/gamemode/off` | Game mode |
-| `GET /api/bench` · `POST /api/bench/run` · `POST /api/bench/delete?id=` | Benchmark |
-| `GET /api/settings` · `POST /api/settings/autostart` | Automatic startup and icon |
-| `POST /api/open` | Opens a Windows Settings or Windows Security page |
+| `GET /api/bench` · `POST /api/bench/run` · `POST /api/bench/delete?id=` | Benchmark: results, start (`{"label":…}`), deletion of a result |
+| `GET /api/settings` · `POST /api/settings/autostart` | Automatic startup (`{"enable":true}`) and icon |
+| `POST /api/open` | Opens a Windows Settings or Windows Security page, Device Manager or the advanced system properties (`{"uri":…}`, closed list) |
 | `POST /api/kill` | Ends the process (`{"pid":…,"name":…,"started":…}`, as listed by `GET /api/processes`) |
 
 ## Project structure
@@ -281,7 +286,7 @@ Requests to `/api/…` need the `X-Session-Key` header with the key found in the
 | `CrashAnalyzer.bat` | Starts Crash Analyzer from this folder with the interactive menu |
 | `build_standalone.py` | Creates `dist\CrashAnalyzer.bat`, the single-file version to use on other PCs |
 | `network.py` | Live network speed, stability test (ICMP ping) and DNS server comparison; also runnable on its own |
-| `index.html` | Web interface (HTML, CSS and JavaScript, no external libraries) |
+| `index.html` | Web interface (HTML, CSS and JavaScript, no external libraries; the title font is inside the file) |
 | `tests\` | Automated tests: pytest for Python, Pester in `tests\ps\` for PowerShell |
 
 ## Known limitations
@@ -315,4 +320,4 @@ Reports and proposals are welcome in [Issues](https://github.com/Kei333x/PC-cont
 
 ## License
 
-[MIT](LICENSE): you can use, modify and redistribute it freely. The software is provided as is, without warranty: changes to the system are designed to be undoable, but use it at your own risk. The files created by `build_standalone.py` contain the license text, so it travels with them even when they are copied on their own.
+[MIT](LICENSE): you can use, modify and redistribute it freely. The software is provided as is, without warranty: changes to the system are designed to be undoable, but use it at your own risk. The name and the cockatoo are not covered by the MIT license: see [`BRAND.md`](BRAND.md). The title font is a subset of Merriweather Sans under the [SIL Open Font License](docs/OFL-MerriweatherSans.txt). The files created by `build_standalone.py` contain the license text, so it travels with them even when they are copied on their own.

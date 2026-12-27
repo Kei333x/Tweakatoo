@@ -72,6 +72,7 @@ def test_page_has_key_and_protective_headers(server):
     status, headers, page = call("GET", "/", key=None)
     assert status == 200 and monitor.TOKEN.encode() in page
     csp = headers["Content-Security-Policy"]
+    assert "font-src data:;" in csp and "default-src 'none'" in csp
     nonce = csp.split("'nonce-")[1].split("'")[0]
     assert f'<script nonce="{nonce}">'.encode() in page and page.count(b"<script") == 1
     assert "frame-ancestors 'none'" in csp and headers["X-Frame-Options"] == "DENY" and headers["X-Content-Type-Options"] == "nosniff"

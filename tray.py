@@ -6,6 +6,7 @@
 - Automatic start: "MonitorProcessi" value in HKCU\\...\\Run that launches pythonw monitor.py --no-browser --tray.
 """
 import os
+import re
 import sys
 import threading
 import time
@@ -52,25 +53,61 @@ def set_autostart(enable):
     return autostart_enabled()
 
 
+# The bird's head on a 32 x 32 grid: SVG paths with absolute commands only
+_BODY = "M6.4,20C5.6,25 4.4,28.4 2,32H19.6L19,26Z"
+_CREST = "M17.4,11C13.4,4.6 8.5,2.4 2.6,1.6C5.2,4.2 6.4,6 7.2,8C4.8,7.2 2.8,7.2 .6,7.8C4.4,9.6 7.2,12 9.4,16Z"
+_CREST_UP = "M8.2,13.5C6,9 5.6,5 6,1C8.2,3.4 9.4,5.4 10.4,7.6C10.8,4.6 11.8,2.4 13.6,.4C14.8,3.2 15.2,5.4 15,7.8C16.2,5.8 17.6,4.4 19.6,3.4C19.8,7 19,10 18,13Z"
+_WRENCH = "M20,20.4H26.2C26.6,17.6 28.6,16.2 31.6,16.6L28.4,20.6V23.6L31.6,27.6C28.6,28 26.6,26.6 26.2,24H20Z"
+_BEAK = "M19.6,12.4C25.4,12.8 28,18 25.6,25.4C24.4,22.8 22.8,22 20.4,22Z"
+
+
+def _outline(path, scale):
+    """Points of a closed SVG path (M, L, H, V, C, Z), with curves split into short segments."""
+    points, x, y = [], 0.0, 0.0
+    for command, text in re.findall(r"([MLHVC])([^MLHVCZ]*)", path):
+        v = [float(n) for n in re.findall(r"-?\d*\.?\d+", text)]
+        if command == "H":
+            x = v[0]
+        elif command == "V":
+            y = v[0]
+        elif command == "C":
+            for i in range(0, len(v), 6):
+                x1, y1, x2, y2, x3, y3 = v[i:i + 6]
+                for t in (s / 12 for s in range(1, 13)):
+                    a, b, c, d = (1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t * t, t ** 3
+                    points.append(((a * x + b * x1 + c * x2 + d * x3) * scale, (a * y + b * y1 + c * y2 + d * y3) * scale))
+                x, y = x3, y3
+            continue
+        else:
+            for i in range(0, len(v), 2):
+                x, y = v[i], v[i + 1]
+                points.append((x * scale, y * scale))
+            continue
+        points.append((x * scale, y * scale))
+    return points
+
+
 def _icon_image(alert=False):
+    """The cockatoo with the wrench: its crest is up when something needs attention."""
     from PIL import Image, ImageDraw
-    img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    size, scale = 256, 8
+    img = Image.new("RGB", (size, size), "#5B2F25")
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle((2, 2, 62, 62), 14, fill=(47, 111, 237, 255))
-    # three bars, like a small activity chart
-    for i, h in enumerate((22, 36, 28)):
-        x = 14 + i * 13
-        d.rounded_rectangle((x, 50 - h, x + 9, 50), 3, fill=(255, 255, 255, 255))
-    if alert:
-        d.ellipse((40, 2, 62, 24), fill=(210, 60, 60, 255), outline=(255, 255, 255, 255), width=2)
-    return img
+    for path, color in ((_BODY, "#D5DBE1"), (_CREST_UP if alert else _CREST, "#FFDC55"), (_WRENCH, "#DDE4EA"), (_BEAK, "#17191C")):
+        d.polygon(_outline(path, scale), fill=color)
+    for x, y, r, color in ((13.6, 19, 9, "#FCFBF7"), (11.8, 22, 3.4, "#F2641C"), (17.4, 16.6, 2.2, "#12181F")):
+        d.ellipse([(x - r) * scale, (y - r) * scale, (x + r) * scale, (y + r) * scale], fill=color)
+    mask = Image.new("L", (size, size), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, size - 1, size - 1), 7 * scale, fill=255)
+    img.putalpha(mask)
+    return img.resize((64, 64), Image.LANCZOS)
 
 
 def _toggle_autostart(icon):
     try:
         set_autostart(not autostart_enabled())
     except (journal.JournalError, OSError) as e:
-        icon.notify(f"Nothing was changed. {e}"[:250], "PC-control")
+        icon.notify(f"Nothing was changed. {e}"[:250], "Tweakatoo")
 
 
 class Tray:
@@ -105,7 +142,7 @@ class Tray:
             labels = sorted({e["label"] for e in new})
             try:
                 self.icon.notify(f"{len(new)} new event{'' if len(new) == 1 else 's'}: {', '.join(labels)}. Open the System health tab.",
-                                 "PC-control")
+                                 "Tweakatoo")
             except Exception:
                 pass
 
@@ -114,13 +151,13 @@ class Tray:
         import pystray
         open_dash = lambda *_: (setattr(self, "alert", False), self.icon and setattr(self.icon, "icon", _icon_image(False)), self.open_dashboard())
         menu = pystray.Menu(
-            pystray.MenuItem("Open PC-control", open_dash, default=True),
+            pystray.MenuItem("Open Tweakatoo", open_dash, default=True),
             pystray.MenuItem(self._status_text, None, enabled=False),
             pystray.MenuItem("Start with Windows", lambda *_: _toggle_autostart(self.icon), checked=lambda _i: autostart_enabled()),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Exit", lambda *_: self._quit()),
         )
-        self.icon = pystray.Icon("MonitorProcessi", _icon_image(False), "PC-control", menu)
+        self.icon = pystray.Icon("MonitorProcessi", _icon_image(False), "Tweakatoo", menu)
         self.sentinel.listeners.append(self._notify)
         self.icon.run()
 
@@ -134,7 +171,7 @@ class Tray:
         self.refuse_changes()
         if self.busy():
             try:
-                self.icon.notify("A change is still being carried out: the monitor closes by itself as soon as it ends.", "PC-control")
+                self.icon.notify("A change is still being carried out: the monitor closes by itself as soon as it ends.", "Tweakatoo")
             except Exception:
                 pass
             while self.busy():

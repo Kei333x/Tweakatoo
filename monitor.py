@@ -1,4 +1,4 @@
-"""PC-control: local server that exposes the running processes to a web dashboard.
+"""Tweakatoo: local server that exposes the running processes to a web dashboard.
 
 Start:  python monitor.py   ->  opens http://127.0.0.1:8765
 Runs locally only (127.0.0.1): no data leaves the PC.
@@ -630,7 +630,7 @@ class Handler(BaseHTTPRequestHandler):
         if with_key:
             page = page.replace('<meta name="session-key" content="">', f'<meta name="session-key" content="{TOKEN} {READ_KEY}">', 1)
         self._send(200, page, "text/html; charset=utf-8",
-                   f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; "
+                   f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src 'self' data:; font-src data:; connect-src 'self'; "
                    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
     def _allowed(self, url):
@@ -942,7 +942,7 @@ def main():
     # Heavier checks prepared ahead of time, after startup, so the tabs open immediately
     threading.Timer(15, audit.auditor.refresh_async).start()
     threading.Timer(30, cleanup.cleaner.scan_async).start()
-    print(f"PC-control running at http://{HOST}:{PORT}  (Ctrl+C to quit)")
+    print(f"Tweakatoo running at http://{HOST}:{PORT}  (Ctrl+C to quit)")
     if "--no-browser" not in sys.argv:
         threading.Timer(1.0, open_dashboard).start()
     icon = tray.Tray(open_dashboard, health.sentinel, lambda: os._exit(0), changes_running, close_to_changes) if "--tray" in sys.argv else None

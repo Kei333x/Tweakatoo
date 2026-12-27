@@ -14,8 +14,8 @@ def _colors(block):
     return dict(re.findall(r"--([\w-]+):(#[0-9a-fA-F]{3,6})", block))
 
 
-LIGHT = _colors(PAGE.split(":root{", 1)[1].split("}", 1)[0])
-DARK = _colors(PAGE.split("prefers-color-scheme: dark){", 1)[1].split("}", 1)[0])
+DARK = _colors(PAGE.split(":root{", 1)[1].split("}", 1)[0])
+LIGHT = _colors(PAGE.split(":root[data-theme=light]{", 1)[1].split("}", 1)[0])
 
 
 def _luminance(color):
@@ -36,6 +36,7 @@ def _contrast(a, b):
 @pytest.mark.parametrize("text,background", [
     ("muted", "bg"), ("muted", "panel2"), ("accent", "accent-soft"), ("accent", "panel2"), ("ok", "bg"),
     ("warn", "panel"), ("bad", "panel2"), ("on", "accent"), ("on", "bad"), ("on", "warn"), ("on", "muted"),
+    ("text", "accent-soft"), ("muted", "panel"), ("info", "panel2"), ("warn", "panel2"), ("ok", "panel2"),
 ])
 def test_theme_colors_text_contrast_is_at_least_aa(theme, text, background):
     assert _contrast(theme[text], theme[background]) >= 4.5
@@ -80,7 +81,35 @@ def test_tabs_have_roles_and_matching_panels():
 
 def test_table_headers_are_buttons():
     head = PAGE.split("<tbody id=\"rows\">", 1)[0].split('aria-label="Running processes"', 1)[1]
-    assert len(re.findall(r'<th data-k="\w+"[^>]*><button', head)) == 8
+    assert len(re.findall(r'<th data-k="\w+"[^>]*><button', head)) == 9
+
+
+def test_dark_theme_is_the_default_whatever_windows_uses():
+    assert "prefers-color-scheme" not in PAGE
+    assert _luminance(DARK["bg"]) < 0.05 < _luminance(LIGHT["bg"])
+    assert set(DARK) == set(LIGHT)
+
+
+def test_title_font_is_inside_the_page():
+    assert re.findall(r"url\((?!#)([^,)]{0,30})", PAGE) == ["data:font/woff;base64"]
+
+
+def test_suspicious_programs_stay_at_the_top_even_while_the_order_is_frozen():
+    body = SCRIPT.split("function render(){", 1)[1].split("lastOrder = rows.map(keyOf)", 1)[0]
+    assert body.rindex("b.warning-!!a.warning") > body.index("(hoverTable||keyboard)")
+
+
+def test_bird_does_not_move_with_reduced_motion():
+    for name in ("react(p, ms = 650) {", "look(x, y) {", "blink() {"):
+        assert SCRIPT.split(name, 1)[1].lstrip().startswith("if (calm.matches")
+
+
+def test_failed_check_up_and_unreadable_journal_have_their_own_headline():
+    assert "The check-up failed" in SCRIPT and "The journal cannot be read" in SCRIPT
+
+
+def test_page_has_one_script_block_so_it_gets_the_nonce():
+    assert PAGE.count("<script") == 1
 
 
 def test_page_respects_reduced_motion():
