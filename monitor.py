@@ -39,7 +39,7 @@ import network
 import tray
 from gpu import GpuMonitor, ENGINE_NAMES
 from knowledge import KNOWN, CATEGORY_BY_PATH, MUST_BE_SYSTEM32
-from winsafe import SYSTEM32, WINDIR, confirm, is_admin, open_as_user
+from winsafe import SYSTEM32, WINDIR, confirm, is_admin, notice, open_as_user
 
 __version__ = "2.1.0"
 HOST, PORT = "127.0.0.1", 8765
@@ -129,7 +129,7 @@ class _ProcessEntry(ctypes.Structure):  # SYSTEM_PROCESS_INFORMATION
     _fields_ = [("next", wintypes.ULONG), ("threads", wintypes.ULONG), ("_1", ctypes.c_longlong), ("_2", wintypes.ULONG * 2),
                 ("_3", ctypes.c_ulonglong), ("created", ctypes.c_longlong), ("user", ctypes.c_longlong), ("kernel", ctypes.c_longlong),
                 ("name_bytes", wintypes.USHORT), ("_4", wintypes.USHORT), ("name", ctypes.c_void_p), ("_5", wintypes.LONG),
-                ("pid", ctypes.c_size_t), ("ppid", ctypes.c_size_t), ("handles", wintypes.ULONG), ("_6", wintypes.ULONG),
+                ("pid", ctypes.c_size_t), ("ppid", ctypes.c_size_t), ("handles", wintypes.ULONG), ("session", wintypes.ULONG),
                 ("_7", ctypes.c_size_t * 3), ("_8", wintypes.ULONG), ("_9", ctypes.c_size_t), ("mem", ctypes.c_size_t),
                 ("_10", ctypes.c_size_t * 6), ("private", ctypes.c_size_t), ("_11", ctypes.c_longlong * 3),
                 ("read", ctypes.c_longlong), ("write", ctypes.c_longlong), ("_12", ctypes.c_longlong)]
@@ -138,7 +138,7 @@ class _ProcessEntry(ctypes.Structure):  # SYSTEM_PROCESS_INFORMATION
 _ntdll = ctypes.WinDLL("ntdll")
 _ntdll.NtQuerySystemInformation.argtypes = [ctypes.c_int, ctypes.c_void_p, wintypes.ULONG, ctypes.POINTER(wintypes.ULONG)]
 _ntdll.NtQuerySystemInformation.restype = ctypes.c_ulong
-SystemProcess = namedtuple("SystemProcess", "pid ppid image created cpu threads handles mem private read write")
+SystemProcess = namedtuple("SystemProcess", "pid ppid image created cpu threads handles mem private read write session")
 
 
 def system_processes():
@@ -159,7 +159,7 @@ def system_processes():
         image = ctypes.wstring_at(e.name, e.name_bytes // 2) if e.name else "System Idle Process"
         created = (e.created - 116444736000000000) / 1e7 if e.created else 0
         out.append(SystemProcess(e.pid, e.ppid, image, created, (e.user + e.kernel) / 1e7, e.threads, e.handles, e.mem, e.private,
-                                 e.read, e.write))
+                                 e.read, e.write, e.session))
         if not e.next:
             return out
         offset += e.next
@@ -592,6 +592,19 @@ def close_to_changes():
         _closing = True
 
 
+def _port_owner():
+    """(is it a monitor of this Windows session?, program name) for the program that listens on our port."""
+    try:
+        for c in psutil.net_connections("tcp"):
+            if c.pid and c.status == psutil.CONN_LISTEN and tuple(c.laddr) == (HOST, PORT):
+                procs = {p.pid: p for p in system_processes()}  # the user name of an elevated monitor cannot be read, its session can
+                owner, me = procs[c.pid], procs[os.getpid()]
+                return owner.image.lower().startswith("python") and owner.session == me.session, owner.image
+    except (psutil.Error, OSError, KeyError):
+        pass
+    return False, "another program"
+
+
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False  # on Windows it would let a second program listen on the same port
@@ -932,16 +945,21 @@ def main():
         server = Server((HOST, PORT), Handler)
     except OSError:
         # Already running: just open the browser. If that monitor is elevated, the page explains how to open it
-        if "--no-browser" not in sys.argv:
+        ours, name = _port_owner()
+        if not ours:
+            text = f"Tweakatoo cannot start: port {PORT} is already used by {name}. Close it and start Tweakatoo again."
+            print(text, file=sys.stderr)
+            if "--no-browser" not in sys.argv or sys.stderr is None:  # pythonw, at logon: nobody would see the text
+                notice(text)
+        elif "--no-browser" not in sys.argv:
             open_as_user(f"http://{HOST}:{PORT}")
         return
     start_collectors()
     threading.Thread(target=refresh_services_forever, daemon=True).start()
     threading.Thread(target=collect_forever, daemon=True).start()
     health.start_background()
-    # Heavier checks prepared ahead of time, after startup, so the tabs open immediately
+    # Prepared ahead of time so the tab opens immediately. The cache sizes are not: they take many seconds of CPU, so only when Cleanup is opened
     threading.Timer(15, audit.auditor.refresh_async).start()
-    threading.Timer(30, cleanup.cleaner.scan_async).start()
     print(f"Tweakatoo running at http://{HOST}:{PORT}  (Ctrl+C to quit)")
     if "--no-browser" not in sys.argv:
         threading.Timer(1.0, open_dashboard).start()

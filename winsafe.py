@@ -37,7 +37,7 @@ WORK = os.path.join(_program_files(), "PC-control-work")
 # PowerShell loads commands from Documents\\WindowsPowerShell\\Modules first, where any program can replace them.
 PS_SAFE_ENV = r"""
 $mpSys = [Environment]::SystemDirectory; $mpWin = [IO.Path]::GetDirectoryName($mpSys)
-$env:SystemRoot = $mpWin; $env:windir = $mpWin
+$env:SystemRoot = $mpWin; $env:windir = $mpWin; $env:SystemDrive = $mpWin.Substring(0, 2)
 $env:ProgramData = [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonApplicationData)
 $env:PSModulePath = "$PSHOME\Modules"
 $env:Path = "$mpSys;$mpWin;$mpSys\Wbem;$mpSys\WindowsPowerShell\v1.0"
@@ -150,6 +150,11 @@ def confirm(text):
         return ctypes.windll.user32.MessageBoxW(None, text, "Tweakatoo (administrator)", flags) == 6
     finally:
         _confirm_lock.release()
+
+
+def notice(text):
+    """Message in a Windows dialog, for when there is no page to show it in."""
+    ctypes.windll.user32.MessageBoxW(None, text, "Tweakatoo", 0x40 | 0x40000)  # information icon, in front of the other windows
 
 
 def verified_script(path, content, call=""):

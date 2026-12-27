@@ -201,8 +201,8 @@ PUBLIC_DNS = [("Cloudflare", "1.1.1.1"), ("Google", "8.8.8.8"), ("Quad9", "9.9.9
               ("OpenDNS", "208.67.222.222"), ("AdGuard DNS", "94.140.14.14")]
 DNS_NAMES_BY_IP = {**{ip: label for label, ip in PUBLIC_DNS}, "1.0.0.1": "Cloudflare", "8.8.4.4": "Google",
                    "149.112.112.112": "Quad9", "208.67.220.220": "OpenDNS", "94.140.15.15": "AdGuard DNS"}
-DNS_NAMES = ["wikipedia.org", "github.com", "microsoft.com", "repubblica.it",
-             "steampowered.com", "discord.com", "amazon.it", "twitch.tv"]
+DNS_NAMES = ["wikipedia.org", "github.com", "microsoft.com", "mozilla.org",
+             "steampowered.com", "discord.com", "amazon.com", "twitch.tv"]
 
 
 def dns_query(server, name, timeout=2.0):

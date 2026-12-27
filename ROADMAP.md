@@ -31,7 +31,7 @@ From the code review:
 
 - [ ] **Changes interrupted by a power cut**: write the Journal entry before the change, so that it can be undone even if the monitor is closed by force.
 - [ ] Warning when undoing a change that a newer one has replaced.
-- [ ] Dashboard: no horizontal scrolling on very narrow windows; check with a screen reader.
+- [ ] Dashboard: check with a screen reader.
 - [ ] Crash Analyzer: split the script into functions that can be tested one by one.
 
 Other:

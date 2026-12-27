@@ -438,7 +438,7 @@ code{font-family:Consolas,"Cascadia Mono",monospace;font-size:12px;background:va
   <section class="panel">
     <div class="ctl" style="justify-content:space-between">
       <div><h2 style="margin:0">Guided cleanup</h2>
-        <div class="sub">Only caches and temporary files that are recreated automatically. Personal files are only shown, never touched. Every cleanup goes into the Journal.</div></div>
+        <div class="sub">Caches and temporary files that are recreated automatically, crash dumps and, if you select it, the Recycle Bin. Personal files are only shown, never touched. Every cleanup goes into the Journal.</div></div>
       <div class="ctl">
         <button class="btn" id="c-rescan"><svg class="ic" aria-hidden="true"><use href="#i-again"/></svg>Recalculate</button>
         <button class="btn" id="c-rec">Select recommended</button>
@@ -1764,7 +1764,7 @@ function say(){
   }else if(view==="clean"){
     const c=cleanData, bin=cleanSel.has("recycle");
     t=c?.busy?"Cleaning…":c?.items?.length?(c.total?`${fmtB(c.total)} can be freed`:"Nothing to clean"):"Measuring the caches…";
-    p=bin?"The Recycle Bin is selected: emptying it is permanent.":"Caches and temporary files are made again when needed; what is in the Recycle Bin is not. Your documents are not touched.";
+    p=bin?"The Recycle Bin is selected: emptying it is permanent.":"Caches and temporary files are made again when needed; crash dumps and what is in the Recycle Bin are not. Your documents are not touched.";
     m=c?.busy||c?.scanning?"work":"calm";
   }else if(view==="tools"){
     t="Tests and switches"; p="Nothing here runs until you press a button.";

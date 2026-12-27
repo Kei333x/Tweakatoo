@@ -54,6 +54,7 @@ ITALIANO
 
 Versione veloce: CrashAnalyzer-Quick-EN.bat parte subito, senza menu, con l'analisi rapida
 e il report in inglese (stesso contenuto di 1 = analisi rapida, WinDbg non viene proposto).
+Il report non si apre da solo: alla fine la finestra mostra dove si trova.
 
 Lo script NON modifica niente: legge registri ed eventi, chkdsk lavora in sola lettura,
 sfc verifica soltanto. L'unica cosa che può installare (solo se rispondi S) è WinDbg,
@@ -88,7 +89,7 @@ ENGLISH
 
 Fast version: CrashAnalyzer-Quick-EN.bat starts right away with no menu, runs the quick
 analysis and writes the report in English (same content as 1 = quick analysis; WinDbg is
-not offered).
+not offered). The report does not open by itself: the window shows where it is.
 
 The script does NOT change anything: it reads logs and events, chkdsk runs read-only,
 sfc only verifies. The only thing it may install (only if you answer Y) is WinDbg,

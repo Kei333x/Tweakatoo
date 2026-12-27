@@ -224,3 +224,34 @@ def test_infinite_size_for_the_large_files_search_uses_the_default(server, monke
     monkeypatch.setattr(monitor.bigfiles.scanner, "scan_async", lambda threshold: asked.append(threshold) or {"ok": True})
     assert call("POST", "/api/bigfiles/scan", {"min": float("inf")})[0] == 200
     assert asked == [monitor.bigfiles.DEFAULT_MIN]
+
+
+@pytest.mark.parametrize("name, session, ours", [("pythonw.exe", 1, True), ("node.exe", 1, False), ("python.exe", 0, False)])
+def test_browser_opens_only_if_the_port_belongs_to_a_monitor_of_this_session(monkeypatch, name, session, ours):
+    def taken(*a):
+        raise OSError("in use")
+    opened, told = [], []
+    listening = SimpleNamespace(pid=77, status=monitor.psutil.CONN_LISTEN, laddr=(monitor.HOST, monitor.PORT))
+    monkeypatch.setattr(monitor, "Server", taken)
+    monkeypatch.setattr(monitor.sys, "argv", ["monitor.py"])
+    monkeypatch.setattr(monitor.psutil, "net_connections", lambda kind: [listening])
+    monkeypatch.setattr(monitor, "system_processes", lambda: [SimpleNamespace(pid=77, image=name, session=session),
+                                                              SimpleNamespace(pid=monitor.os.getpid(), image="python.exe", session=1)])
+    monkeypatch.setattr(monitor, "open_as_user", opened.append)
+    monkeypatch.setattr(monitor, "notice", told.append)
+    monitor.main()
+    assert (len(opened), len(told)) == ((1, 0) if ours else (0, 1))
+    assert ours or name in told[0]
+
+
+def test_taken_port_is_reported_at_logon_too_where_there_is_no_console(monkeypatch):
+    def taken(*a):
+        raise OSError("in use")
+    told = []
+    monkeypatch.setattr(monitor, "Server", taken)
+    monkeypatch.setattr(monitor.sys, "argv", ["monitor.py", "--tray", "--no-browser"])
+    monkeypatch.setattr(monitor.sys, "stderr", None)
+    monkeypatch.setattr(monitor, "_port_owner", lambda: (False, "node.exe"))
+    monkeypatch.setattr(monitor, "notice", told.append)
+    monitor.main()
+    assert len(told) == 1

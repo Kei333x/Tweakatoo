@@ -14,6 +14,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Automated tests for every Python module, the page and Crash Analyzer: pytest in `tests\`, Pester in `tests\ps\`.
 
 ### Security
+- Crash Analyzer: the debugger folder, the system drive and the computer name no longer come from environment variables, which any program of the user can change; as administrator, a planted debugger could have been started.
+- If port 8765 is taken by a program that is not the monitor, a message says so; before, the browser opened whatever was there.
+- `requirements.txt`: Pillow 12.3 or later. The older versions it accepted have known vulnerabilities, in functions the dashboard does not use.
 - Session key: every API request must carry a key created at each start and written only in the dashboard page. Icons and report files use a separate, weaker key. The page receives the key only if it is opened by a program of the same Windows user, not by other users, containers or virtual machines. When the monitor runs as administrator, it takes a single-use address opened by the monitor or by its icon, and each change is also confirmed in a Windows dialog that shows what will be done.
 - `Host` and `Origin` are now checked on every request, reads included: a website could read processes and the Journal through DNS rebinding.
 - The page can no longer be embedded in other sites and has a Content Security Policy; `REPORT.html` is opened isolated from the dashboard.
@@ -46,6 +49,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - ROADMAP: the next version is 2.2 (2.1 is already out); added the technical improvements that emerged from the review.
 
 ### Fixed
+- Crash Analyzer: the ZIP no longer contains the full output of `systeminfo`, which includes the registered owner, the Windows product ID and the network addresses. If you shared a ZIP made by an earlier version, it is in there (`data\systeminfo.txt`).
+- Crash Analyzer: WinDbg is installed only after an explicit "Y" or with the `-WinDbg install` parameter; before, pressing Enter or an environment variable was enough.
+- The size of the caches is measured when the Cleanup tab is opened, no longer at every start: with large caches it took tens of seconds of CPU.
+- DNS test: only international names are looked up.
+- Dashboard: no sideways scrolling in windows down to 360 pixels wide.
 - Reading the processes used about one CPU core all the time on PCs with many processes: one reading took over 10 seconds of CPU with 800 processes, now less than 0.1.
 - A process that reuses the PID of an ended one no longer shows the name, path and usage of the old one. If the processes cannot be read, the dashboard says so instead of showing old data.
 - A change that fails halfway, times out or is interrupted can now be undone from the Journal. Undo restores the original registry type, the power plan that was changed and the default power mode, and reports what it could not restore.

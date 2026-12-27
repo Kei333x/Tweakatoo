@@ -41,7 +41,7 @@ python -m pip install --user -r requirements.txt
 python monitor.py
 ```
 
-The browser opens at http://127.0.0.1:8765. Alternatively, download the ZIP from **Code → Download ZIP**, extract it and double-click `Start Monitor.bat`.
+The browser opens at http://127.0.0.1:8765. Alternatively, download the ZIP from **Code → Download ZIP**, extract it, run the `pip install` command above in that folder and double-click `Start Monitor.bat`.
 
 ## Contents
 
@@ -73,7 +73,7 @@ The browser opens at http://127.0.0.1:8765. Alternatively, download the ZIP from
   - **Drivers and BIOS**: BIOS version and date, microcode of 13th/14th generation Intel CPUs, graphics driver with links to the official sites, very old drivers, devices with errors.
 
   Every change saves the previous value in the Journal and can be undone. Changes that need administrator rights go through **a single UAC prompt**, even when there is more than one. The **"Apply recommended"** button shows the list with the recommended items already selected and the personal ones left for you to choose.
-- **"Cleanup" tab** (guided cleanup): size of caches and temporary files (Windows, error reports, Windows Update, DISM, Recycle Bin, npm, pip, uv, Yarn, pnpm, NuGet, Docker with virtual disk compaction, NVIDIA/AMD/DirectX shaders, Spotify, Discord) and one-click cleaning. Only what regenerates on its own is deleted; personal files (Downloads) are only shown; sizes do not count what sits behind junctions and symbolic links; a cleanup that fails is reported as failed; items that need a program to be closed check that first.
+- **"Cleanup" tab** (guided cleanup): size of caches and temporary files (Windows, error reports, crash and blue screen dumps, Windows Update, DISM, Recycle Bin, npm, pip, uv, Yarn, pnpm, NuGet, Docker with virtual disk compaction, NVIDIA/AMD/DirectX shaders, Spotify, Discord) and one-click cleaning. Only what regenerates on its own is deleted, plus crash dumps, replaced Windows components and the Recycle Bin when you select them (these do not come back); personal files (Downloads) are only shown; sizes do not count what sits behind junctions and symbolic links; a cleanup that fails is reported as failed; items that need a program to be closed check that first.
   - **Large files** (the largest files on disk; on request, threshold 500 MB / 1 GB / 5 GB): searches all fixed disks, with progress and a stop button, and groups the files by category (video and audio, games, disk images and virtual machines, archives and installers, development and AI models, installed programs, backups, dumps and logs, system files with an explanation of `pagefile.sys`/`hiberfil.sys`/`swapfile.sys`, other). Every file opens in File Explorer. The **"Left unused"** group (files older than 3 days in the temporary folders of Windows, browser downloads interrupted more than 7 days ago, old crash dumps, `Windows.old`, `$WINDOWS.~BT`, `$Windows.~WS`, `ESD`, extracted NVIDIA/AMD/Intel drivers) is the only one you can delete: explicit choice, confirmation, a check that the file is not in use and has not changed since the search, Recycle Bin when possible (it tells you when it is not), UAC for protected folders, everything in the Journal. ProgramData's `Package Cache` is shown but cannot be deleted (uninstallers need it). Leftover folders are searched only on the system disk. If the Recycle Bin does not accept a file, the monitor does not delete it on its own: it asks you to retry with "Delete permanently". It does not follow junctions and symbolic links, and it skips `WinSxS` and `node_modules` (except inside `Windows.old`, which is measured in full). The first search can take a few minutes; later ones are much faster.
 - **"Tools" tab**:
   - **game mode**: closes the apps you choose (with a normal close request; forced only if enabled), Docker Desktop and WSL, shows the RAM freed and reopens everything when you finish;
@@ -86,7 +86,7 @@ The browser opens at http://127.0.0.1:8765. Alternatively, download the ZIP from
   - **connection stability**: spaced pings to your home router and to two internet servers, with lost packets, minimum/average/maximum latency and jitter, plus a verdict that tells problems "inside your home" from your provider's;
   - **DNS server comparison**: queries your current DNS and the main public DNS services (Cloudflare, Google, Quad9, OpenDNS, AdGuard) for the same names and ranks them from fastest, saying whether switching is worthwhile;
   - errors and discarded packets on the network adapter;
-  - generates less than 15 KB of traffic and needs no administrator rights (it uses the Windows ICMP APIs).
+  - generates about 10-15 KB of traffic with the default settings and needs no administrator rights (it uses the Windows ICMP APIs).
 - **Descriptions** for about 300 common processes (Windows, drivers, antivirus, browsers, games, development tools...), with an indication of whether it is **safe to close** them.
 - **Automatic description** for unknown processes, derived from:
   - data in the executable file (description, company, product, version);
@@ -194,21 +194,22 @@ powershell -ExecutionPolicy Bypass -File crash_analyzer.ps1 -Mode quick -Lang en
 | `-StatusFile` | JSON file with progress | none |
 | `-WorkDir` | working folder with the progress in `status.json` (used by the dashboard); as administrator it must be a folder inside `C:\Program Files\PC-control-work` | a random folder in there |
 | `-WinDbg` | `ask`, `install`, `skip` | `ask` from the menu, `skip` otherwise |
-| `-NoOpen`, `-NoZip` | do not open the report / do not create the ZIP | no |
+| `-NoOpen`, `-NoZip` | do not open the report at the end (it opens only when you start from the menu) / do not create the ZIP | no |
 
-The same settings can be given with the environment variables `CRASH_MODE` (`1`/`2`/`quick`/`full`), `CRASH_LANG`, `CRASH_DAYS`, `CRASH_OUTDIR`, `CRASH_WINDBG`. Compatible with Windows PowerShell 5.1 and PowerShell 7.
+The same settings can be given with the environment variables `CRASH_MODE` (`1`/`2`/`quick`/`full`), `CRASH_LANG`, `CRASH_DAYS`, `CRASH_OUTDIR`, `CRASH_WINDBG` (`ask` or `skip`: only the parameter can install without asking). Compatible with Windows PowerShell 5.1 and PowerShell 7.
 
 ## Privacy and security
 
 - **Local only**: the server listens on `127.0.0.1` and cannot be reached from other computers. There is no telemetry and no report is sent automatically.
 - **When traffic goes out to the internet**, always on your action:
   - network test, DNS comparison and benchmark: pings and DNS queries to public servers (Cloudflare, Google, Quad9, OpenDNS, AdGuard);
-  - online search buttons: they open Google in the browser with the process name, the motherboard model or, in Crash Analyzer reports, the error or driver to look up; the graphics driver links open the vendor's site;
+  - online search buttons: they open Google in the browser with the process name and its company, the motherboard model or, in Crash Analyzer reports, the error or driver to look up; the graphics driver links open the vendor's site;
   - full Crash Analyzer analysis with WinDbg: downloads debug symbols from Microsoft servers and, if you ask for it, WinDbg itself.
-- **Reversible changes**: before changing a setting the monitor saves the previous value in the Journal, from which you can undo it. Deletions only concern what regenerates on its own or the leftovers you choose, using the Recycle Bin when possible.
+  - the only thing that does not depend on you: when the monitor asks Windows to check the digital signature of a program, Windows itself may contact Microsoft or the certificate authority.
+- **Reversible changes**: before changing a setting the monitor saves the previous value in the Journal, from which you can undo it. Deletions only concern what regenerates on its own, crash dumps, replaced Windows components and the leftovers you choose, using the Recycle Bin when possible.
 - **Administrator rights**: operations that need them go through an explicit UAC prompt. With `Start as administrator.bat` the whole server runs with elevated privileges: use it only when you need to see protected system processes. In this mode the dashboard opens only from the monitor itself or from its icon, not by typing the address, each change is also confirmed in a Windows dialog, and the cleanups of development tools and Docker and the deletion of large files and leftovers are not available. After reloading the page, open it again from the icon.
 - **Request protection**: every request must come from the dashboard: the server checks the Host and Origin headers and a session key, new at each start, that only the page receives, when it is opened by a program of the same Windows user. Settings that can be changed are a closed list decided by the server.
-- **What it does not protect from**: a malicious program already running with your user account. It can read the page like the browser does and can modify the files of the monitor, which are in a normal folder, before the next start. For this reason it is better not to keep the monitor running as administrator.
+- **What it does not protect from**: a malicious program already running with your user account. It can read the page like the browser does, or take the single-use address with which the monitor opens it, and can modify the files of the monitor, which are in a normal folder, before the next start. For this reason it is better not to keep the monitor running as administrator.
 - **Crash Analyzer reports**: they contain data from your PC, see the warning in the [Crash Analyzer](#crash-analyzer) section.
 - **Local data**: journal, benchmarks and settings are in `data\`, reports in `crash_reports\`; both folders are excluded from the repository.
 

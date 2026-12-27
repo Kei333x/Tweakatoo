@@ -36,7 +36,10 @@ $ProgressPreference = 'SilentlyContinue'
 $SysDir = [Environment]::SystemDirectory
 $WinRoot = [IO.Path]::GetDirectoryName($SysDir)
 $ProgDir = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)
-$env:SystemRoot = $WinRoot; $env:windir = $WinRoot
+$env:SystemRoot = $WinRoot; $env:windir = $WinRoot; $env:SystemDrive = $WinRoot.Substring(0, 2)
+# also used below in paths: read from Windows, not from variables that any program of the user can change
+$env:ProgramFiles = $ProgDir; ${env:ProgramFiles(x86)} = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFilesX86)
+$env:COMPUTERNAME = [Environment]::MachineName
 $env:PSModulePath = "$PSHOME\Modules;$SysDir\WindowsPowerShell\v1.0\Modules"
 $env:Path = "$SysDir;$WinRoot;$SysDir\Wbem;$SysDir\WindowsPowerShell\v1.0;$ProgDir\NVIDIA Corporation\NVSMI"
 try { [Threading.Thread]::CurrentThread.CurrentCulture = 'en-US' } catch {}
@@ -46,7 +49,7 @@ if (-not $Mode -and $env:CRASH_MODE) { $Mode = @{ '1' = 'quick'; '2' = 'full'; '
 if (-not $Days) { $n = 0; $Days = if ([int]::TryParse("$env:CRASH_DAYS", [ref]$n) -and $n -ge 1 -and $n -le 3650) { $n } else { 90 } }
 if (-not $Lang -and $env:CRASH_LANG -in 'it', 'en') { $Lang = $env:CRASH_LANG }
 if (-not $Lang) { $Lang = 'en' }
-if (-not $WinDbg -and $env:CRASH_WINDBG -in 'ask', 'install', 'skip') { $WinDbg = $env:CRASH_WINDBG }
+if (-not $WinDbg -and $env:CRASH_WINDBG -in 'ask', 'skip') { $WinDbg = $env:CRASH_WINDBG }
 if (-not $OutDir -and $env:CRASH_OUTDIR) { $OutDir = $env:CRASH_OUTDIR }
 $Interactive = -not $Mode
 if (-not $WinDbg) { $WinDbg = if ($Interactive) { 'ask' } else { 'skip' } }
@@ -97,7 +100,7 @@ $DF = 'yyyy-MM-dd HH:mm'
 $stamp = Get-Date -Format 'yyyyMMdd-HHmm'
 if (-not $OutDir) {
   $desk = [Environment]::GetFolderPath('Desktop')
-  if (-not $desk -or -not (Test-Path $desk)) { $desk = $env:PUBLIC }
+  if (-not $desk -or -not (Test-Path $desk)) { $desk = [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonDesktopDirectory) }
   $OutDir = Join-Path $desk "Crash-Report-$env:COMPUTERNAME-$stamp"
 }
 
@@ -369,7 +372,12 @@ $RamRows = $ram | ForEach-Object {
   $o[(L 'Rated MT/s' 'MT/s nominali')] = $_.Speed; $o[(L 'Configured MT/s' 'MT/s configurati')] = $_.ConfiguredClockSpeed
   [pscustomobject]$o
 }
-try { systeminfo | Out-File (Join-Path $RawDir 'systeminfo.txt') -Encoding UTF8 } catch {}
+# not the output of systeminfo.exe: it also has the registered owner, the product ID and the network addresses
+try {
+  @($os | Select-Object Caption, Version, BuildNumber, OSArchitecture, InstallDate, LastBootUpTime, TotalVisibleMemorySize, FreePhysicalMemory, SizeStoredInPagingFiles, FreeSpaceInPagingFiles
+    $cs | Select-Object Manufacturer, Model, SystemType, HypervisorPresent, TotalPhysicalMemory
+    $bios | Select-Object Manufacturer, SMBIOSBIOSVersion, ReleaseDate) | Format-List | Out-File (Join-Path $RawDir 'systeminfo.txt') -Encoding UTF8
+} catch {}
 
 if ($isVM) {
   Add-Finding 'INFO' (L 'This computer is a virtual machine' 'Questo computer è una macchina virtuale') "$(L 'Model' 'Modello'): $($cs.Manufacturer) $($cs.Model)." (L 'If the crashes point to disk or memory problems, the cause may be on the provider''s physical host: attach this report to a support ticket.' "Se i crash indicano problemi di disco o memoria, la causa può essere sull'host fisico del fornitore: allega questo report a una richiesta di assistenza.") 'sec-system' "$($cs.Manufacturer) $($cs.Model) Windows crash"
@@ -945,7 +953,7 @@ public static class ChildJob {
     if (-not $cdb -and $winget) {
       $doInstall = switch ($WinDbg) {
         'install' { $true }
-        'ask' { (Read-Host (L '    WinDbg (free Microsoft debugger) is not installed. Install it now to analyze the dumps? [Y/n]' '    WinDbg (debugger gratuito di Microsoft) non è installato. Installarlo ora per analizzare i dump? [S/n]')) -notmatch '^[nN]' }
+        'ask' { (Read-Host (L '    WinDbg (free Microsoft debugger) is not installed. Install it now to analyze the dumps? [y/N]' '    WinDbg (debugger gratuito di Microsoft) non è installato. Installarlo ora per analizzare i dump? [s/N]')) -match '^\s*[yYsS]' }
         default { $false }
       }
       if ($doInstall) {

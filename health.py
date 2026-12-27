@@ -271,7 +271,7 @@ FILES = {"REPORT.html": "text/html; charset=utf-8", "REPORT.txt": "text/plain; c
 
 def _report_dir(rid):
     """Path of a report from its id (folder name), only inside crash_reports."""
-    if not rid or not _ID_RE.match(rid):
+    if not rid or not _ID_RE.fullmatch(rid):
         return None
     p = os.path.join(REPORTS, rid)
     return p if os.path.isfile(os.path.join(p, "report.json")) else None
