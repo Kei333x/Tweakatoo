@@ -5,7 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-28
+
+To update: download the new files over the old ones, keep the `data` folder and run `python -m pip install --user -r requirements.txt` again.
+
 ### Added
+- `SECURITY.md`: how to report a vulnerability privately.
 - Dashboard: a headline in every tab with what matters now; a "Can I close it?" column in the process list, with suspicious programs always at the top; Find (`Ctrl+K`) for tabs, programs and the network test; the list of changes made from the dashboard, with Undo, in the Optimization tab.
 - `BRAND.md`: the name and the mascot are not covered by the MIT license. License of the title font in `docs\OFL-MerriweatherSans.txt`.
 - MIT license (`LICENSE`); the files created by `build_standalone.py` contain its text and `dist\README.txt` warns that the report contains PC data. A table of dependency licenses in the README.
@@ -46,7 +51,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - The whole project is now in English: interface, messages, documentation and code comments. The launchers are renamed to `Start Monitor.bat` and `Start as administrator.bat` (formerly `Avvia Monitor.bat` and `Avvia come amministratore.bat`). Crash Analyzer reports stay available in Italian and English; entries already in the Journal keep the language they were written in.
 - README reorganized for visitors from the public repository: summary, quick start, contents, a new "Privacy and security" section (what goes out to the internet, data contained in Crash Analyzer reports, known limits of the local server), "Contributing" and "License" sections.
 - Crash Analyzer: the default report language is now English (it used to follow the Windows language), from the command line and `CrashAnalyzer.bat` as well as in the dashboard and the `/api/health/run` API. Italian is still available with `-Lang it`, the `L` key or the "Report language" menu.
-- ROADMAP: the next version is 2.2 (2.1 is already out); added the technical improvements that emerged from the review.
+- Crash Analyzer is now version 2.1.0.
+- ROADMAP: added the technical improvements that emerged from the review.
 
 ### Fixed
 - Crash Analyzer: the ZIP no longer contains the full output of `systeminfo`, which includes the registered owner, the Windows product ID and the network addresses. If you shared a ZIP made by an earlier version, it is in there (`data\systeminfo.txt`).

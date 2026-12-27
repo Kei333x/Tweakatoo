@@ -303,7 +303,7 @@ Requests to `/api/…` need the `X-Session-Key` header with the key found in the
 - Undoing an older change after a newer one on the same setting brings back the older value, without a warning.
 - Reports in `crash_reports\` are not deleted automatically.
 - The dashboard interface is in English; Crash Analyzer reports are in Italian or English. Entries already in the Journal keep the language they were written in.
-- The PC check-up takes 10-20 seconds and measuring the cleanup up to a minute: they are prepared in the background after startup.
+- The PC check-up takes 10-20 seconds and measuring the cleanup up to a minute: the first starts in the background after startup, the second when you open the Cleanup tab.
 - Cleanup: the uv cache cannot be emptied while a program started with `uv` or `uvx` is open (the item says so). For npm, pip, Yarn and pnpm the default folder is measured: if it was moved elsewhere, the size shown does not match. "npm cache" empties the downloaded packages, not the logs or the `npx` packages, so it does not drop to zero.
 - Game mode closes programs like the X button: those that ask to save stay open, unless forced closing is enabled.
 - The notification-area icon needs the `pystray` library (in `requirements.txt`); without it the monitor works anyway.
@@ -312,7 +312,7 @@ Requests to `/api/…` need the `X-Session-Key` header with the key found in the
 
 ## Contributing
 
-Reports and proposals are welcome in [Issues](https://github.com/Kei333x/Tweakatoo/issues). Before attaching screenshots or reports, check that they contain no personal data (computer name, paths, command lines).
+Reports and proposals are welcome in [Issues](https://github.com/Kei333x/Tweakatoo/issues). Before attaching screenshots or reports, check that they contain no personal data (computer name, paths, command lines). For a security problem use the private form instead: see [`SECURITY.md`](SECURITY.md).
 
 - The easiest way to contribute is to [add a program description](#how-to-add-a-description).
 - Ideas and planned improvements: [`ROADMAP.md`](ROADMAP.md). Release notes: [`CHANGELOG.md`](CHANGELOG.md).

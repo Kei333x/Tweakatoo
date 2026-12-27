@@ -2,7 +2,7 @@
 
 Planned ideas and improvements, in rough order of priority. No date is guaranteed.
 
-## Next version (2.2)
+## Next version (3.1)
 
 - [ ] **Interface translations** with a language selector (Italian first). Today the interface is English only; only Crash Analyzer reports are available in both Italian and English.
 - [ ] Crash Analyzer: comparison between two reports (before and after an intervention).
@@ -43,7 +43,7 @@ Other:
 
 ## Done
 
-- [x] Undo of changes that stop halfway, more cautious deletions, keyboard use and accessibility, lighter dashboard and process reading, tests for every module (unreleased)
+- [x] Undo of changes that stop halfway, more cautious deletions, keyboard use and accessibility, lighter dashboard and process reading, tests for every module, new name and look (3.0)
 - [x] Cleanup: **large files** on disk by category and a deletable "left unused" group (2.1)
 - [x] **Optimization** tab (PC check-up) with reversible fixes, **guided cleanup**, **game mode**, before/after **benchmark**, **Journal** with undo, sentinel **history**, **notification-area icon** with notifications and **automatic startup** (2.0)
 - [x] Integrated Crash Analyzer, bilingual, with a sentinel for critical events and the "System health" tab (1.3)
