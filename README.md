@@ -35,8 +35,8 @@ No installation, no account, no libraries in the browser: a local Python server 
 ## Quick start
 
 ```powershell
-git clone https://github.com/Kei333x/PC-control.git
-cd PC-control
+git clone https://github.com/Kei333x/Tweakatoo.git
+cd Tweakatoo
 python -m pip install --user -r requirements.txt
 python monitor.py
 ```
@@ -312,7 +312,7 @@ Requests to `/api/…` need the `X-Session-Key` header with the key found in the
 
 ## Contributing
 
-Reports and proposals are welcome in [Issues](https://github.com/Kei333x/PC-control/issues). Before attaching screenshots or reports, check that they contain no personal data (computer name, paths, command lines).
+Reports and proposals are welcome in [Issues](https://github.com/Kei333x/Tweakatoo/issues). Before attaching screenshots or reports, check that they contain no personal data (computer name, paths, command lines).
 
 - The easiest way to contribute is to [add a program description](#how-to-add-a-description).
 - Ideas and planned improvements: [`ROADMAP.md`](ROADMAP.md). Release notes: [`CHANGELOG.md`](CHANGELOG.md).

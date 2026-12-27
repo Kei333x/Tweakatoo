@@ -108,7 +108,7 @@ pending restarts, laptop battery wear.
 Command line (optional): CrashAnalyzer.bat does not take arguments; to automate, run
 crash_analyzer.ps1 directly with -Mode quick|full -Lang it|en -Days N -OutDir path -Json.
 
-Licenza / License: MIT - https://github.com/Kei333x/PC-control
+Licenza / License: MIT - https://github.com/Kei333x/Tweakatoo
 """
 
 
@@ -116,7 +116,7 @@ def main():
     with open(os.path.join(HERE, "crash_analyzer.ps1"), encoding="utf-8-sig") as f:
         ps = f.read().replace("\r\n", "\n")
     with open(os.path.join(HERE, "LICENSE"), encoding="utf-8") as f:
-        notice = "Tweakatoo - https://github.com/Kei333x/PC-control\n\n" + f.read().strip() + "\n\n"
+        notice = "Tweakatoo - https://github.com/Kei333x/Tweakatoo\n\n" + f.read().strip() + "\n\n"
     os.makedirs(DIST, exist_ok=True)
     # The variables are set after elevation: the elevated process does not inherit the environment of the one that starts it.
     variants = [
