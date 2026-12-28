@@ -32,6 +32,10 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "MIT license"
 !define MUI_WELCOMEPAGE_TEXT "$(WELCOME)"
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_FUNCTION Launch
+; The second box of the last page, meant for a readme file
+!define MUI_FINISHPAGE_SHOWREADME
+!define MUI_FINISHPAGE_SHOWREADME_TEXT "$(DESKTOPLINK)"
+!define MUI_FINISHPAGE_SHOWREADME_FUNCTION AddDesktopLink
 !define MUI_UNCONFIRMPAGE_TEXT_TOP "$(UNTEXT)"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
@@ -49,6 +53,8 @@ LangString RUNNING ${LANG_ENGLISH} "Tweakatoo is running. Right-click its icon n
 LangString RUNNING ${LANG_ITALIAN} "Tweakatoo è in esecuzione. Clic destro sulla sua icona vicino all'orologio, scegli Esci, poi riprova."
 LangString UNSUPPORTED ${LANG_ENGLISH} "Tweakatoo needs 64-bit Windows 10 or 11."
 LangString UNSUPPORTED ${LANG_ITALIAN} "Tweakatoo richiede Windows 10 o 11 a 64 bit."
+LangString DESKTOPLINK ${LANG_ENGLISH} "Add an icon to the desktop"
+LangString DESKTOPLINK ${LANG_ITALIAN} "Aggiungi un'icona sul desktop"
 LangString ADMINLINK ${LANG_ENGLISH} "Tweakatoo (administrator)"
 LangString ADMINLINK ${LANG_ITALIAN} "Tweakatoo (amministratore)"
 
@@ -103,6 +109,10 @@ Function Launch
   Exec '"$WINDIR\explorer.exe" "$INSTDIR\Tweakatoo.exe"'
 FunctionEnd
 
+Function AddDesktopLink
+  CreateShortcut "$DESKTOP\Tweakatoo.lnk" "$INSTDIR\Tweakatoo.exe"
+FunctionEnd
+
 Section
   Call WaitClosed
   RMDir /r "$INSTDIR\_internal"
@@ -149,6 +159,7 @@ Section Uninstall
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
   !insertmacro REMOVE_LINKS
+  Delete "$DESKTOP\Tweakatoo.lnk"
   DeleteRegKey HKLM "${KEY}"
   ; Automatic start, only if it starts this copy and not one run from its source
   ReadRegStr $0 HKCU "${RUN}" "MonitorProcessi"

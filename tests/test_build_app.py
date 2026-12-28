@@ -50,3 +50,13 @@ def test_uninstaller_recognizes_the_automatic_start_written_by_the_program(monke
     monkeypatch.setattr(paths, "PACKAGED", True)
     monkeypatch.setattr(sys, "executable", r"$INSTDIR\Tweakatoo.exe")
     assert f"$0 == '{tray.autostart_command()}'" in installer() and f'"{tray.RUN_NAME}"' in installer()
+
+
+def test_uninstaller_removes_every_shortcut_the_installer_creates():
+    code = installer()
+    removed = set(re.findall(r'Delete "(\$(?:DESKTOP|SMPROGRAMS)\\[^"]+)"', code))
+    names = dict(re.findall(r'LangString ADMINLINK \$\{LANG_(\w+)\} "([^"]+)"', code))
+    created = set()
+    for link in re.findall(r'CreateShortcut "([^"]+)"', code):
+        created |= {link.replace("$(ADMINLINK)", n) for n in names.values()}
+    assert created == removed and r"$DESKTOP\Tweakatoo.lnk" in created

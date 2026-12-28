@@ -34,7 +34,7 @@ No account, no telemetry, no libraries in the browser: a local server and a sing
 
 ## Quick start
 
-**With the installer** (no Python needed): download `Tweakatoo-<version>-setup.exe` from [Releases](https://github.com/Kei333x/Tweakatoo/releases), run it and open **Tweakatoo** from the Start menu. The file is not signed: Windows may show "Windows protected your PC"; first compare its fingerprint with `SHA256SUMS.txt` (`Get-FileHash <file>`), then choose **More info → Run anyway**.
+**With the installer** (no Python needed): download `Tweakatoo-<version>-setup.exe` from [Releases](https://github.com/Kei333x/Tweakatoo/releases), run it and open **Tweakatoo** from the desktop or the Start menu. The file is not signed: Windows may show "Windows protected your PC"; first compare its fingerprint with `SHA256SUMS.txt` (`Get-FileHash <file>`), then choose **More info → Run anyway**.
 
 **From source:**
 

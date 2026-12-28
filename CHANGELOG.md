@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [3.2.1] - 2026-12-28
+
+To update from 3.2.0: close Tweakatoo and run the new installer. The program itself has not changed.
+
+### Added
+- Installer: an icon on the desktop, with a box on the last page to leave it out. Uninstalling removes it.
+
 ## [3.2.0] - 2026-12-28
 
 To update from 3.1.0: download the new files over the old ones and keep the `data` folder, or switch to the installer and copy `data` and `crash_reports` to `%LOCALAPPDATA%\Tweakatoo`.
