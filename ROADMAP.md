@@ -2,7 +2,7 @@
 
 Planned ideas and improvements, in rough order of priority. No date is guaranteed.
 
-## Next version (3.1)
+## Next version (3.2)
 
 - [ ] Crash Analyzer: comparison between two reports (before and after an intervention).
 - [ ] **Temperatures** of CPU and GPU, where the sensors are accessible (for example through LibreHardwareMonitor, if present), also in Crash Analyzer reports.

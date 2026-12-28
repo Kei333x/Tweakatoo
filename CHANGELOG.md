@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-28
+
+To update from 3.0.0: download the new files over the old ones and keep the `data` folder.
+
 ### Added
 - Italian interface: a language menu at the top right of the page, also reachable from Find (`Ctrl+K`). It covers the page, the notification-area icon, the confirmation dialogs and the entries already in the Journal. English stays the default.
 - `languages\it.json`: all the translations in one file, with tests that fail when a text has no translation. How to add a language is explained in the README.

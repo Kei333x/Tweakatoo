@@ -42,7 +42,7 @@ from gpu import GpuMonitor, ENGINE_NAMES
 from knowledge import KNOWN, CATEGORY_BY_PATH, MUST_BE_SYSTEM32
 from winsafe import SYSTEM32, WINDIR, confirm, is_admin, notice, open_as_user
 
-__version__ = "3.0.0"
+__version__ = "3.1.0"
 HOST, PORT = "127.0.0.1", 8765
 HERE = os.path.dirname(os.path.abspath(__file__))
 NCPU = psutil.cpu_count() or 1
