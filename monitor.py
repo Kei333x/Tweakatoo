@@ -35,6 +35,7 @@ import gamemode
 import health
 import icons
 import journal
+import language
 import network
 import tray
 from gpu import GpuMonitor, ENGINE_NAMES
@@ -277,12 +278,8 @@ def build_context(row, parent_name):
         parts = []
         desc, prod, comp = row["file_desc"], row["product"], row["company"]
         if desc or prod:
-            s = f"“{desc or prod}”"
-            if prod and desc and prod.lower() != desc.lower():
-                s += f", part of {prod}"
-            if comp and comp.lower() not in ("unknown", desc.lower()):
-                s += f", made by {comp}"
-            parts.append(s + ".")
+            parts.append(f"“{desc or prod}”" + (f", part of {prod}" if prod and desc and prod.lower() != desc.lower() else "")
+                         + (f", made by {comp}" if comp and comp.lower() not in ("unknown", desc.lower()) else "") + ".")
         hint = context.name_hint(row["name"])
         if hint and not row["role"]:
             parts.append(hint)
@@ -294,7 +291,7 @@ def build_context(row, parent_name):
             parts.append("Windows does not allow reading the details of this process without administrator rights.")
         if not parts:
             parts.append("The file has no description. Look at its path and at the process that started it to work out which program it belongs to.")
-        summary = " ".join(parts)
+        summary = "\n".join(parts)
     return facts, summary
 
 
@@ -537,11 +534,11 @@ def _approve(title, lines=()):
     The session key alone, which a program could read from the browser, is therefore not enough to use administrator rights."""
     if not is_admin():
         return
-    text = [_HIDING.sub("?", str(line)) for line in [title, *lines[:_SHOWN_LINES]]]
+    text = [_HIDING.sub("?", str(line)) for line in [language.tr(title), *lines[:_SHOWN_LINES]]]
     text = [t if len(t) <= _SHOWN_CHARS else f"{t[:_SHOWN_CHARS // 2]}…{t[-_SHOWN_CHARS // 2:]}" for t in text]
     if len(lines) > _SHOWN_LINES:
-        text.append(f"…and {len(lines) - _SHOWN_LINES} more, not shown here")
-    if not confirm("The dashboard asks to use administrator rights for:\n\n" + "\n".join(text) + "\n\nContinue?"):
+        text.append(language.tr(f"…and {len(lines) - _SHOWN_LINES} more, not shown here"))
+    if not confirm("\n\n".join([language.tr("The dashboard asks to use administrator rights for:"), "\n".join(text), language.tr("Continue?")])):
         raise _Declined
 
 
@@ -552,7 +549,7 @@ def _still(approved, current):
 
 
 def _game_mode_plan(s):
-    return s["apps"] + ["Docker Desktop"] * s["docker"] + ["WSL (all distributions are shut down)"] * s["wsl"], s["force"]
+    return s["apps"] + ["Docker Desktop"] * s["docker"] + [language.tr("WSL (all distributions are shut down)")] * s["wsl"], s["force"]
 
 
 class _BadRequest(Exception):
@@ -637,9 +634,13 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _json(self, code, answer):
+        self._send(code, json.dumps(language.translate(answer)))
+
     def _page(self, with_key):
         nonce = secrets.token_urlsafe(16)
         page = PAGE.replace("<script>", f'<script nonce="{nonce}">', 1)
+        page = page.replace('<html lang="en">', f'<html lang="{language.current()}">', 1).replace("const TEXTS=null;", f"const TEXTS={language.page_texts()};", 1)
         if with_key:
             page = page.replace('<meta name="session-key" content="">', f'<meta name="session-key" content="{TOKEN} {READ_KEY}">', 1)
         self._send(200, page, "text/html; charset=utf-8",
@@ -670,19 +671,19 @@ class Handler(BaseHTTPRequestHandler):
                 raise _BadRequest(400, "Invalid request.")
             if not self._allowed(url):
                 self._discard_body()
-                return self._send(403, json.dumps({"ok": False, "message": "Request not allowed."}))
+                return self._json(403, {"ok": False, "message": "Request not allowed."})
             method(url)
         except _Declined:
             msg = "Nothing was changed: not confirmed in the Windows dialog."
-            self._send(200, json.dumps({"ok": False, "message": msg, "msg": msg}))
+            self._json(200, {"ok": False, "message": msg, "msg": msg})
         except _BadRequest as e:
-            self._send(e.code, json.dumps({"ok": False, "message": str(e), "msg": str(e)}))
+            self._json(e.code, {"ok": False, "message": str(e), "msg": str(e)})
         except (ConnectionError, TimeoutError):
             pass  # the browser closed the page
         except Exception as e:
             print("Request error:", self.path.split("?")[0], repr(e), file=sys.stderr)
             try:
-                self._send(500, json.dumps({"ok": False, "message": "Internal error.", "msg": "Internal error."}))
+                self._json(500, {"ok": False, "message": "Internal error.", "msg": "Internal error."})
             except OSError:
                 pass
 
@@ -705,8 +706,8 @@ class Handler(BaseHTTPRequestHandler):
             self._page(with_key=_use_open_key(url.path[len("/open/"):]))
         elif url.path == "/api/processes":
             with _snap_lock:
-                snapshot = json.dumps(_snapshot)
-            self._send(200, snapshot)
+                snapshot = dict(_snapshot)
+            self._json(200, snapshot)
         elif url.path == "/api/icon":
             path = parse_qs(url.query).get("path", [""])[0]
             if path not in _exe_paths:  # only executables of running processes
@@ -728,14 +729,14 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self._send(404, b"", "image/png")
         elif url.path == "/api/details":
-            self._send(200, json.dumps(details(self._number(url, "pid", 0))))
+            self._json(200, details(self._number(url, "pid", 0)))
         elif url.path == "/api/network":
             pings = max(5, min(60, self._number(url, "pings", 20)))
             with _net_lock:
-                self._send(200, json.dumps(network.run_test(pings)))
+                self._json(200, network.run_test(pings))
         elif url.path == "/api/health":
-            self._send(200, json.dumps({"sentinel": health.sentinel.full(), "job": health.analyzer.status(),
-                                        "reports": health.analyzer.list_reports(), "admin": health.is_admin()}))
+            self._json(200, {"sentinel": health.sentinel.full(), "job": health.analyzer.status(),
+                             "reports": health.analyzer.list_reports(), "admin": health.is_admin()})
         elif url.path == "/api/health/report":
             rep = health.analyzer.report(parse_qs(url.query).get("id", [""])[0])
             self._send(200 if rep else 404, json.dumps(rep or {}))
@@ -752,43 +753,43 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 h = health.sentinel.history(days)
             except Exception as e:
-                return self._send(200, json.dumps({"error": str(e) or type(e).__name__}))
+                return self._json(200, {"error": str(e) or type(e).__name__})
             try:
                 entries = journal.entries()
             except journal.JournalError:
                 entries = []
             h["markers"] = [{"ts": e["ts"], "title": e["title"], "kind": e["kind"]} for e in entries
                             if e["kind"] in ("action", "note", "settings") and e.get("ok", True) and e["ts"] >= time.time() - days * 86400]
-            self._send(200, json.dumps(h))
+            self._json(200, h)
         elif url.path == "/api/audit":
             st = audit.auditor.state()
             if not st["updated"] and not st["running"]:
                 audit.auditor.refresh_async()
                 st["running"] = True
-            self._send(200, json.dumps(st))
+            self._json(200, st)
         elif url.path == "/api/cleanup":
             st = cleanup.cleaner.state()
             if not st["updated"] and not st["scanning"]:
                 cleanup.cleaner.scan_async()
                 st["scanning"] = True
-            self._send(200, json.dumps(st))
+            self._json(200, st)
         elif url.path == "/api/bigfiles":
-            self._send(200, json.dumps(bigfiles.scanner.state()))
+            self._json(200, bigfiles.scanner.state())
         elif url.path == "/api/journal":
             try:
-                self._send(200, json.dumps({"entries": journal.entries(), "problems": journal.problems()}))
+                self._json(200, {"entries": journal.entries(), "problems": journal.problems()})
             except journal.JournalError as e:
-                self._send(200, json.dumps({"entries": [], "error": str(e)}))
+                self._json(200, {"entries": [], "error": str(e)})
         elif url.path == "/api/gamemode":
             with _snap_lock:
                 procs = list(_snapshot.get("processes", []))
-            self._send(200, json.dumps({"settings": gamemode.settings(), "state": gamemode.state(), "candidates": gamemode.candidates(procs)}))
+            self._json(200, {"settings": gamemode.settings(), "state": gamemode.state(), "candidates": gamemode.candidates(procs)})
         elif url.path == "/api/bench":
-            self._send(200, json.dumps({"status": bench.bench.status, "results": bench.bench.results(),
-                                        "metrics": [{"key": k, "label": l, "unit": u, "higher": h} for k, l, u, h in bench.METRICS]}))
+            self._send(200, json.dumps({"status": language.translate(bench.bench.status), "results": bench.bench.results(),  # labels written by the user
+                                        "metrics": language.translate([{"key": k, "label": l, "unit": u, "higher": h} for k, l, u, h in bench.METRICS])}))
         elif url.path == "/api/settings":
-            self._send(200, json.dumps({"autostart": tray.autostart_enabled(), "tray": _tray_running, "command": tray.autostart_command(),
-                                        "admin": health.is_admin()}))
+            self._json(200, {"autostart": tray.autostart_enabled(), "tray": _tray_running, "command": tray.autostart_command(),
+                             "admin": health.is_admin()})
         else:
             self._send(404, "{}")
 
@@ -828,17 +829,17 @@ class Handler(BaseHTTPRequestHandler):
         q = parse_qs(url.query)
         if url.path == "/api/audit/refresh":
             audit.auditor.refresh_async()
-            return self._send(200, json.dumps({"ok": True}))
+            return self._json(200, {"ok": True})
         if url.path == "/api/actions/run":
             # The page only says which proposals to apply: settings and values are the ones decided by the server
             uids = [str(u) for u in self._list(self._body(), "uids")]
             items = audit.auditor.resolve(uids)
             if not items or None in items:
-                return self._send(200, json.dumps({"results": [{"id": "", "ok": False, "msg": "Nothing was changed: the check-up has changed in the meantime. Refresh it and try again."}]}))
-            _approve(f"Apply {len(items)} change(s):", [actions.describe(i["id"], i["params"]) for i in items])
+                return self._json(200, {"results": [{"id": "", "ok": False, "msg": "Nothing was changed: the check-up has changed in the meantime. Refresh it and try again."}]})
+            _approve(f"Apply {len(items)} change(s):", [language.tr(actions.describe(i["id"], i["params"])) for i in items])
             res = actions.run(items)
             audit.auditor.refresh_async()
-            return self._send(200, json.dumps({"results": res}))
+            return self._json(200, {"results": res})
         if url.path == "/api/journal/undo":
             eid = q.get("id", [""])[0]
             spec = actions.undo_spec(eid)
@@ -846,74 +847,86 @@ class Handler(BaseHTTPRequestHandler):
             _still(spec, actions.undo_spec(eid))
             res = actions.undo(eid, spec)
             audit.auditor.refresh_async()
-            return self._send(200, json.dumps(res))
+            return self._json(200, res)
         if url.path == "/api/journal/note":
             text = str(self._body().get("text", "")).strip()[:500]
             if not text:
-                return self._send(400, json.dumps({"ok": False, "msg": "Empty note."}))
+                return self._json(400, {"ok": False, "msg": "Empty note."})
             entry = journal.add("note", text)
-            return self._send(200, json.dumps({"ok": bool(entry), "entry": entry, "msg": "" if entry else "Note not saved: the Journal cannot be read or written."}))
+            return self._json(200, {"ok": bool(entry), "entry": entry, "msg": "" if entry else "Note not saved: the Journal cannot be read or written."})
         if url.path == "/api/journal/delete":
             try:
-                return self._send(200, json.dumps({"ok": journal.delete(q.get("id", [""])[0])}))
+                return self._json(200, {"ok": journal.delete(q.get("id", [""])[0])})
             except journal.JournalError as e:
-                return self._send(200, json.dumps({"ok": False, "msg": str(e)}))
+                return self._json(200, {"ok": False, "msg": str(e)})
         if url.path == "/api/open":
-            return self._send(200, json.dumps({"ok": actions.open_target(str(self._body().get("uri", "")))}))
+            return self._json(200, {"ok": actions.open_target(str(self._body().get("uri", "")))})
         if url.path == "/api/cleanup/scan":
             cleanup.cleaner.scan_async()
-            return self._send(200, json.dumps({"ok": True}))
+            return self._json(200, {"ok": True})
         if url.path == "/api/cleanup/run":
             ids = [str(i) for i in self._list(self._body(), "ids")]
-            _approve("Cleanup:", [t["title"] for t in cleanup.TARGETS if t["id"] in ids])
-            return self._send(200, json.dumps(cleanup.cleaner.clean(ids)))
+            _approve("Cleanup:", [language.tr(t["title"]) for t in cleanup.TARGETS if t["id"] in ids])
+            return self._json(200, cleanup.cleaner.clean(ids))
         if url.path == "/api/cleanup/open":
-            return self._send(200, json.dumps({"ok": cleanup.cleaner.open_folder(q.get("id", [""])[0])}))
+            return self._json(200, {"ok": cleanup.cleaner.open_folder(q.get("id", [""])[0])})
         if url.path == "/api/bigfiles/scan":
             try:
                 threshold = int(self._body().get("min", bigfiles.DEFAULT_MIN))
             except (TypeError, ValueError, OverflowError):
                 threshold = bigfiles.DEFAULT_MIN
-            return self._send(200, json.dumps(bigfiles.scanner.scan_async(threshold)))
+            return self._json(200, bigfiles.scanner.scan_async(threshold))
         if url.path == "/api/bigfiles/cancel":
-            return self._send(200, json.dumps({"ok": bigfiles.scanner.cancel()}))
+            return self._json(200, {"ok": bigfiles.scanner.cancel()})
         if url.path == "/api/bigfiles/reveal":
-            return self._send(200, json.dumps({"ok": bigfiles.scanner.reveal(str(self._body().get("path", "")))}))
+            return self._json(200, {"ok": bigfiles.scanner.reveal(str(self._body().get("path", "")))})
         if url.path == "/api/bigfiles/delete":
             b = self._body()
             paths = [str(p) for p in self._list(b, "paths") if isinstance(p, str)]
             permanent = b.get("permanent") is True
             _approve(f"Delete {len(paths)} items" + (" permanently:" if permanent else ":"), paths)
-            return self._send(200, json.dumps(bigfiles.scanner.delete(paths, permanent=permanent)))
+            return self._json(200, bigfiles.scanner.delete(paths, permanent=permanent))
         if url.path == "/api/gamemode/settings":
-            return self._send(200, json.dumps({"ok": True, "settings": gamemode.save_settings(self._body())}))
+            return self._json(200, {"ok": True, "settings": gamemode.save_settings(self._body())})
         if url.path == "/api/gamemode/on":
             chosen = gamemode.settings()
             plan = _game_mode_plan(chosen)
             _approve("Game mode, closes" + (" (force: unsaved data is lost):" if plan[1] else ":"), plan[0])
             _still(chosen, gamemode.settings())
-            return self._send(200, json.dumps(gamemode.activate(chosen)))
+            return self._json(200, gamemode.activate(chosen))
         if url.path == "/api/gamemode/off":
-            return self._send(200, json.dumps(gamemode.deactivate()))
+            return self._json(200, gamemode.deactivate())
         if url.path == "/api/bench/run":
-            return self._send(200, json.dumps(bench.bench.start(str(self._body().get("label", ""))[:80])))
+            return self._json(200, bench.bench.start(str(self._body().get("label", ""))[:80]))
         if url.path == "/api/bench/delete":
             try:
                 bench.bench.delete(q.get("id", [""])[0])
             except journal.JournalError as e:
-                return self._send(200, json.dumps({"ok": False, "msg": str(e)}))
-            return self._send(200, json.dumps({"ok": True}))
+                return self._json(200, {"ok": False, "msg": str(e)})
+            return self._json(200, {"ok": True})
         if url.path == "/api/settings/autostart":
             try:
-                return self._send(200, json.dumps({"ok": True, "autostart": tray.set_autostart(self._body().get("enable") is True)}))
+                return self._json(200, {"ok": True, "autostart": tray.set_autostart(self._body().get("enable") is True)})
             except journal.JournalError as e:
-                return self._send(200, json.dumps({"ok": False, "autostart": tray.autostart_enabled(), "msg": f"Nothing was changed. {e}"}))
+                return self._json(200, {"ok": False, "autostart": tray.autostart_enabled(), "msg": f"Nothing was changed. {e}"})
+        if url.path == "/api/settings/language":
+            code = self._body().get("language")
+            if code not in language.available():  # a list: the value can be of any type
+                raise _BadRequest(400, "Invalid parameters.")
+            try:
+                language.choose(code)
+            except OSError as e:
+                return self._json(200, {"ok": False, "msg": f"Language not saved: {e}"})
+            if _icon:
+                _icon.refresh()
+            # The page has to be loaded again, and with an elevated monitor its plain address would not receive the key
+            return self._json(200, {"ok": True, "url": urlparse(dashboard_url()).path})
         if url.path == "/api/kill":
             b = self._body()
             if type(b.get("pid")) is not int or not isinstance(b.get("name"), str) or type(b.get("started")) not in (int, float):
                 raise _BadRequest(400, "Invalid parameters.")
             _approve(f"End process {b['name'][:200]} (PID {b['pid']})")
-            self._send(200, json.dumps(kill(b["pid"], b["name"], b["started"])))
+            self._json(200, kill(b["pid"], b["name"], b["started"]))
         elif url.path == "/api/health/run":
             q = parse_qs(url.query)
             mode = q.get("mode", ["quick"])[0]
@@ -924,23 +937,24 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 days = 90
             if mode not in ("quick", "full") or lang not in ("it", "en") or windbg not in ("install", "skip"):
-                return self._send(400, json.dumps({"ok": False, "message": "Invalid parameters."}))
+                return self._json(400, {"ok": False, "message": "Invalid parameters."})
             _approve(f"Crash Analyzer, {mode} analysis" + (" with WinDbg installation" if windbg == "install" else ""))
-            self._send(200, json.dumps(health.analyzer.start(mode, lang, days, windbg)))
+            self._json(200, health.analyzer.start(mode, lang, days, windbg))
         elif url.path == "/api/health/cancel":
-            self._send(200, json.dumps(health.analyzer.cancel()))
+            self._json(200, health.analyzer.cancel())
         elif url.path == "/api/health/open":
             ok = health.analyzer.open_folder(parse_qs(url.query).get("id", [""])[0])
-            self._send(200, json.dumps({"ok": ok}))
+            self._json(200, {"ok": ok})
         else:
             self._send(404, "{}")
 
 
 _tray_running = False
+_icon = None
 
 
 def main():
-    global _tray_running
+    global _tray_running, _icon
     try:
         server = Server((HOST, PORT), Handler)
     except OSError:
@@ -950,7 +964,7 @@ def main():
             text = f"Tweakatoo cannot start: port {PORT} is already used by {name}. Close it and start Tweakatoo again."
             print(text, file=sys.stderr)
             if "--no-browser" not in sys.argv or sys.stderr is None:  # pythonw, at logon: nobody would see the text
-                notice(text)
+                notice(language.tr(text))
         elif "--no-browser" not in sys.argv:
             open_as_user(f"http://{HOST}:{PORT}")
         return
@@ -968,7 +982,7 @@ def main():
         # The icon must run on the main thread; the server moves to a secondary thread
         serving = threading.Thread(target=server.serve_forever, daemon=True)
         serving.start()
-        _tray_running = True
+        _tray_running, _icon = True, icon
         try:
             icon.run()
         except Exception as e:  # the dashboard must not disappear because the icon could not be shown

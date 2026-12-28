@@ -233,7 +233,16 @@ Open `knowledge.py` and add an entry to the `KNOWN` dictionary, with the executa
 - **Categories:** `System`, `Service`, `Security`, `Driver`, `App`, `Development`, `Other`.
 - **Can it be closed:** `"yes"`, `"caution"` or `"no"` (critical for Windows).
 
-Restart the monitor to apply the changes.
+The same texts, translated, go in the `languages` folder (see below). Restart the monitor to apply the changes.
+
+## How to add a language
+
+1. Copy `languages\it.json` to `languages\<code>.json` and translate the right-hand side. `server` holds the texts of the Python modules, `page` those of `index.html`. `{0}`, `{1}`… are values filled in by the program: keep them all. `{0~}` means that the value is itself a text to translate.
+2. Add the code and the name of the language to `LANGUAGES` in `language.py` and to the `lang` menu in `index.html`.
+3. If numbers and dates are not written the English way, check `LOCALE` and `plain` in `index.html` and `_DECIMAL` in `language.py`.
+4. Run `python -m pytest tests\test_language.py`: it lists the texts without a translation.
+
+A new text in the page's script is written ``tt`Text ${value}` ``; in the Python modules nothing has to be marked. A text without a translation appears in English.
 
 ## Local API
 
@@ -260,6 +269,7 @@ Requests to `/api/…` need the `X-Session-Key` header with the key found in the
 | `GET /api/gamemode` · `POST /api/gamemode/settings` · `POST /api/gamemode/on` · `POST /api/gamemode/off` | Game mode |
 | `GET /api/bench` · `POST /api/bench/run` · `POST /api/bench/delete?id=` | Benchmark: results, start (`{"label":…}`), deletion of a result |
 | `GET /api/settings` · `POST /api/settings/autostart` | Automatic startup (`{"enable":true}`) and icon |
+| `POST /api/settings/language` | Language of the interface (`{"language":"it"}`, `en` or `it`). The answer has the address to load to see the page in that language |
 | `POST /api/open` | Opens a Windows Settings or Windows Security page, Device Manager or the advanced system properties (`{"uri":…}`, closed list) |
 | `POST /api/kill` | Ends the process (`{"pid":…,"name":…,"started":…}`, as listed by `GET /api/processes`) |
 
@@ -276,6 +286,7 @@ Requests to `/api/…` need the `X-Session-Key` header with the key found in the
 | `actions.py` | Changes that can be applied from the Optimization tab: previous value, apply, undo |
 | `runner.py` | Running PowerShell scripts, with a single UAC prompt per group of operations |
 | `winsafe.py` | Safe start of Windows programs: full paths, verified scripts, programs opened without administrator rights |
+| `language.py` | Language of the interface: translates the texts on their way out, from the files in `languages\` |
 | `journal.py` | Journal of interventions (`data\journal.json`) |
 | `cleanup.py` | Guided cleanup: sizes and emptying of caches and temporary files |
 | `bigfiles.py` | Large files: on-request search by category, deletable leftovers (Recycle Bin, UAC), also runnable on its own (`python bigfiles.py [GB]`) |
@@ -302,7 +313,7 @@ Requests to `/api/…` need the `X-Session-Key` header with the key found in the
 - If the monitor is closed by force or the PC loses power exactly while a change is being applied, that change may be missing from the Journal.
 - Undoing an older change after a newer one on the same setting brings back the older value, without a warning.
 - Reports in `crash_reports\` are not deleted automatically.
-- The dashboard interface is in English; Crash Analyzer reports are in Italian or English. Entries already in the Journal keep the language they were written in.
+- The interface is in English or Italian: choose it from the menu at the top right, or from Find (`Ctrl+K`). The choice is kept in `data\language.json` and also covers the notification-area icon and the confirmation dialogs. Texts that come from Windows and other programs (service descriptions, events, error details) keep their own language. Messages printed in the terminal are in English. The language of Crash Analyzer reports is chosen separately.
 - The PC check-up takes 10-20 seconds and measuring the cleanup up to a minute: the first starts in the background after startup, the second when you open the Cleanup tab.
 - Cleanup: the uv cache cannot be emptied while a program started with `uv` or `uvx` is open (the item says so). For npm, pip, Yarn and pnpm the default folder is measured: if it was moved elsewhere, the size shown does not match. "npm cache" empties the downloaded packages, not the logs or the `npx` packages, so it does not drop to zero.
 - Game mode closes programs like the X button: those that ask to save stay open, unless forced closing is enabled.

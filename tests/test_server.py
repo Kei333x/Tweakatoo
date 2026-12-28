@@ -211,3 +211,45 @@ def test_port_can_be_reused_right_after_a_restart(monkeypatch):
     first.shutdown()
     first.server_close()
     monitor.Server((monitor.HOST, port), monitor.Handler).server_close()
+
+
+@pytest.fixture
+def languages(monkeypatch, tmp_path):
+    monkeypatch.setattr(monitor.language, "_current", "en")
+    monkeypatch.setattr(monitor.language, "FILE", str(tmp_path / "language.json"))
+    monkeypatch.setattr(monitor, "_icon", None)
+    return monitor.language
+
+
+def test_language_choice_translates_page_and_answers(server, languages):
+    refreshed = []
+    monitor._icon = type("Icon", (), {"refresh": lambda self: refreshed.append(languages.current())})()
+    assert b'<html lang="en">' in call("GET", "/", key=None)[2]
+    status, _, data = call("POST", "/api/settings/language", {"language": "it"})
+    answer = json.loads(data)
+    assert status == 200 and answer["ok"] and refreshed == ["it"]
+    page = call("GET", answer["url"], key=None)[2].decode()
+    assert '<html lang="it">' in page and "const TEXTS={" in page and "Salute del sistema" in page and monitor.TOKEN in page
+    assert json.loads(call("POST", "/api/open", [1])[2])["msg"] == languages._files["it"]["server"]["Invalid request."]
+    call("POST", "/api/settings/language", {"language": "en"})
+    assert "const TEXTS=null;" in call("GET", "/", key=None)[2].decode()
+
+
+def test_language_choice_gives_an_elevated_page_its_key(server, languages, monkeypatch):
+    monkeypatch.setattr(monitor, "is_admin", lambda: True)
+    url = json.loads(call("POST", "/api/settings/language", {"language": "it"})[2])["url"]
+    assert monitor.TOKEN.encode() in call("GET", url, key=None)[2]
+
+
+@pytest.mark.parametrize("code", ["xx", "", None, 1, ["it"], {"it": 1}, "../it"])
+def test_unknown_language_is_refused(server, languages, code):
+    assert call("POST", "/api/settings/language", {"language": code})[0] == 400
+    assert languages.current() == "en" and not os.path.exists(languages.FILE)
+
+
+def test_language_not_saved_is_reported(server, languages, monkeypatch):
+    def fail(*a):
+        raise OSError("disk full")
+    monkeypatch.setattr(languages.journal, "write_json", fail)
+    answer = json.loads(call("POST", "/api/settings/language", {"language": "it"})[2])
+    assert answer == {"ok": False, "msg": "Language not saved: disk full"}

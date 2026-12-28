@@ -13,6 +13,7 @@ import time
 import winreg
 
 import journal
+import language
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -107,7 +108,7 @@ def _toggle_autostart(icon):
     try:
         set_autostart(not autostart_enabled())
     except (journal.JournalError, OSError) as e:
-        icon.notify(f"Nothing was changed. {e}"[:250], "Tweakatoo")
+        icon.notify(language.tr(f"Nothing was changed. {e}")[:250], "Tweakatoo")
 
 
 class Tray:
@@ -131,9 +132,9 @@ class Tray:
     def _status_text(self, _item=None):
         s = self.sentinel.summary()
         if not s["ok"]:
-            return "Health: event log not readable" if s["error"] else "Health: reading…"
+            return language.tr("Health: event log not readable" if s["error"] else "Health: reading…")
         n = s["since_boot"]
-        return "Health: no critical errors since startup" if not n else f"Health: {n} critical event{'' if n == 1 else 's'} since startup"
+        return language.tr("Health: no critical errors since startup" if not n else f"Health: {n} critical event{'' if n == 1 else 's'} since startup")
 
     def _notify(self, new):
         self.alert = True
@@ -141,7 +142,7 @@ class Tray:
             self.icon.icon = _icon_image(True)
             labels = sorted({e["label"] for e in new})
             try:
-                self.icon.notify(f"{len(new)} new event{'' if len(new) == 1 else 's'}: {', '.join(labels)}. Open the System health tab.",
+                self.icon.notify(language.tr(f"{len(new)} new event{'' if len(new) == 1 else 's'}: {', '.join(labels)}. Open the System health tab."),
                                  "Tweakatoo")
             except Exception:
                 pass
@@ -151,15 +152,20 @@ class Tray:
         import pystray
         open_dash = lambda *_: (setattr(self, "alert", False), self.icon and setattr(self.icon, "icon", _icon_image(False)), self.open_dashboard())
         menu = pystray.Menu(
-            pystray.MenuItem("Open Tweakatoo", open_dash, default=True),
+            pystray.MenuItem(lambda _i: language.tr("Open Tweakatoo"), open_dash, default=True),
             pystray.MenuItem(self._status_text, None, enabled=False),
-            pystray.MenuItem("Start with Windows", lambda *_: _toggle_autostart(self.icon), checked=lambda _i: autostart_enabled()),
+            pystray.MenuItem(lambda _i: language.tr("Start with Windows"), lambda *_: _toggle_autostart(self.icon), checked=lambda _i: autostart_enabled()),
             pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Exit", lambda *_: self._quit()),
+            pystray.MenuItem(lambda _i: language.tr("Exit"), lambda *_: self._quit()),
         )
         self.icon = pystray.Icon("MonitorProcessi", _icon_image(False), "Tweakatoo", menu)
         self.sentinel.listeners.append(self._notify)
         self.icon.run()
+
+    def refresh(self):
+        """Draws the menu again: its texts depend on the language."""
+        if self.icon:
+            self.icon.update_menu()
 
     def _quit(self):
         if not self.closing:
@@ -171,7 +177,7 @@ class Tray:
         self.refuse_changes()
         if self.busy():
             try:
-                self.icon.notify("A change is still being carried out: the monitor closes by itself as soon as it ends.", "Tweakatoo")
+                self.icon.notify(language.tr("A change is still being carried out: the monitor closes by itself as soon as it ends."), "Tweakatoo")
             except Exception:
                 pass
             while self.busy():

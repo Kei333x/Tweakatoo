@@ -4,7 +4,6 @@ Planned ideas and improvements, in rough order of priority. No date is guarantee
 
 ## Next version (3.1)
 
-- [ ] **Interface translations** with a language selector (Italian first). Today the interface is English only; only Crash Analyzer reports are available in both Italian and English.
 - [ ] Crash Analyzer: comparison between two reports (before and after an intervention).
 - [ ] **Temperatures** of CPU and GPU, where the sensors are accessible (for example through LibreHardwareMonitor, if present), also in Crash Analyzer reports.
 - [ ] **Historical charts** of resources: CPU, RAM, GPU and network over the last few minutes, for the system and for a single process.
@@ -43,6 +42,7 @@ Other:
 
 ## Done
 
+- [x] **Italian interface**, with a language selector (3.1)
 - [x] Undo of changes that stop halfway, more cautious deletions, keyboard use and accessibility, lighter dashboard and process reading, tests for every module, new name and look (3.0)
 - [x] Cleanup: **large files** on disk by category and a deletable "left unused" group (2.1)
 - [x] **Optimization** tab (PC check-up) with reversible fixes, **guided cleanup**, **game mode**, before/after **benchmark**, **Journal** with undo, sentinel **history**, **notification-area icon** with notifications and **automatic startup** (2.0)

@@ -458,7 +458,7 @@ class Cleaner:
                         msg = f"{left / 2**20:.0f} MB left in place: in use, protected or too recent"
                 detail = " · ".join(([] if t.get("sizeless") else [f"Freed {freed / 2**20:.0f} MB"]) + ([msg] if msg else []))
                 journal.add("cleanup", f"Cleanup: {t['title']}", detail, before=before[t["id"]] or 0, after=after[t["id"]], ok=ok, message=msg)
-                out.append({"id": t["id"], "title": t["title"], "ok": ok, "msg": msg, "freed": freed})
+                out.append({"id": t["id"], "title": t["title"], "ok": ok, "msg": msg, "freed": freed, "sizeless": bool(t.get("sizeless"))})
             return {"ok": all(o["ok"] for o in out), "results": out, "freed": freed_total}
         finally:
             with self.lock:

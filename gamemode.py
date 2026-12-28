@@ -163,7 +163,7 @@ def activate(expected=None):
         if expected is not None and s != expected:
             return {"ok": False, "msg": "Nothing was changed: the settings changed while they were being confirmed. Try again."}
         mem_before = psutil.virtual_memory().available
-        report = []
+        report, failed = [], []
         st = {"active": True, "ts": time.time(), "closed": [], "docker": None, "wsl": False, "freed": 0, "report": report}
         # Each app is written down before it is closed: if anything stops here, "Turn off" still knows what to reopen
         try:
@@ -181,6 +181,8 @@ def activate(expected=None):
                 _write(STATE, st)
             res = _close(name, s["force"])
             report.append(f"{name}: {res}" + ("" if exe or not res.startswith("closed") else ", to be reopened by hand"))
+            if not exe or not res.startswith("closed"):
+                failed.append(report[-1])
             if exe and not res.startswith("closed"):
                 st["closed"].pop()
             _write(STATE, st)
@@ -193,15 +195,18 @@ def activate(expected=None):
                 report.append(f"Docker Desktop: {res}")
                 if not res.startswith("closed"):
                     st["docker"] = None
+                    failed.append(report[-1])
         if s["wsl"] and _wsl_running():
             r = _run([system_exe("wsl.exe"), "--shutdown"], 60)
             st["wsl"] = r is not None and r.returncode == 0
             report.append("WSL: shut down" if st["wsl"] else "WSL: did not shut down")
+            if not st["wsl"]:
+                failed.append(report[-1])
         time.sleep(2)
         freed = st["freed"] = max(0, psutil.virtual_memory().available - mem_before)
         _write(STATE, st)
         journal.add("gamemode", "Game mode enabled", f"RAM freed {freed / 2**30:.1f} GB · " + "; ".join(report))
-        return {"ok": True, "msg": f"RAM freed: {freed / 2**30:.1f} GB", "report": report, "freed": freed}
+        return {"ok": True, "msg": f"RAM freed: {freed / 2**30:.1f} GB", "report": report, "failed": failed, "freed": freed}
 
 
 def _reopenable(exe, name):
@@ -230,7 +235,7 @@ def deactivate():
                 reopened.append(c["name"].replace("Docker Desktop.exe", "Docker Desktop"))
             except OSError:
                 failed.append(c["name"])
-        lost = " · Not reopened, start them by hand: " + ", ".join(failed) if failed else ""
+        lost = ["Not reopened, start them by hand: " + ", ".join(failed)] if failed else []
         _write(STATE, {"active": False, "last": st.get("ts")})
-        journal.add("gamemode", "Game mode disabled", "Reopened: " + (", ".join(reopened) or "none") + lost)
-        return {"ok": True, "msg": "Reopened: " + (", ".join(reopened) or "no programs") + lost, "reopened": reopened}
+        journal.add("gamemode", "Game mode disabled", " · ".join(["Reopened: " + (", ".join(reopened) or "none")] + lost))
+        return {"ok": True, "msg": " · ".join(["Reopened: " + (", ".join(reopened) or "no programs")] + lost), "reopened": reopened}

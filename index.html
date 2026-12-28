@@ -47,6 +47,7 @@ h1{font:italic 800 34px/1.12 var(--title);text-wrap:balance;max-width:36ch}
 .say .ctl{margin-top:12px;gap:16px}
 .top{display:flex;gap:8px;align-items:start}
 .band .btn{border-color:#c09a8b;color:#fff}
+.band select{border-color:#c09a8b;color:#fff;background:var(--brick)}
 .band .btn.primary{border-color:var(--cheek);color:var(--ink)}
 kbd{font:600 12px "Segoe UI",sans-serif;padding:1px 6px;border:1px solid currentColor;border-radius:4px;opacity:.85}
 .tabs{grid-column:2;align-self:end;display:flex;gap:2px;margin:14px 0 0 -14px;overflow-x:auto;scrollbar-width:none}
@@ -256,7 +257,8 @@ code{font-family:Consolas,"Cascadia Mono",monospace;font-size:12px;background:va
   .frame{grid-template-columns:minmax(0,1fr);padding:0 16px}
   .say,.tabs{grid-column:1}
   .band .frame{min-height:0}
-  .logo{left:16px}
+  .logo{left:16px;top:20px;width:132px;height:26px}
+  .top select{padding:0 4px;max-width:92px}
   .say{padding-top:62px;grid-template-columns:minmax(0,1fr)}
   h1{font-size:25px;padding-right:112px;min-height:56px}
   #p{padding-right:100px;min-height:64px}
@@ -316,6 +318,7 @@ code{font-family:Consolas,"Cascadia Mono",monospace;font-size:12px;background:va
     </div>
     <div class="top">
       <button class="btn" id="find" aria-label="Find a section, a program or an action"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><span class="txt">Find</span><kbd>Ctrl K</kbd></button>
+      <select id="lang" aria-label="Language" title="Language"><option value="en" lang="en">English</option><option value="it" lang="it">Italiano</option></select>
       <button class="btn" id="theme" aria-label="Light theme" aria-pressed="false" title="Switch between dark and light"><svg class="ic" aria-hidden="true"><use href="#i-theme"/></svg></button>
     </div>
   </div>
@@ -523,13 +526,26 @@ code{font-family:Consolas,"Cascadia Mono",monospace;font-size:12px;background:va
 <div class="sr" id="sr" role="status"></div>
 
 <script>
+// ---------- language. The server writes here the translations of the page; in English there are none
+const TEXTS=null;
+const LANG=document.documentElement.lang, LOCALE=LANG==="it"?"it-IT":"en-GB";
+const translated=(text, values=[])=>(TEXTS?.[text]??text).replace(/\{(\d)\}/g,(_,i)=>values[i]);
+// tt`…`: a text of this page. The values are inserted as they are: whoever writes them into HTML has already escaped them
+const tt=(parts,...values)=>translated(parts.reduce((a,p,i)=>`${a}{${i-1}}${p}`),values);
+if(TEXTS){
+  const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+  for(let n;(n=walker.nextNode());){ const k=n.data.trim().replace(/\s+/g," "); if(k&&TEXTS[k]&&n.parentElement.tagName!=="SCRIPT") n.data=n.data.replace(/\S[^]*\S|\S/,()=>TEXTS[k]); }
+  for(const a of ["title","placeholder","aria-label"]) document.querySelectorAll(`[${a}]`).forEach(e=>{ const v=TEXTS[e.getAttribute(a)]; if(v) e.setAttribute(a,v); });
+}
+const plain=v=>LANG==="it"?String(v).replace(".",","):String(v), decimals=(v,n)=>plain(v.toFixed(n));
+
 const CATS = ["All","App","System","Service","Security","Driver","Development","Other"];
 let data = {processes:[],system:{}}, sortKey="cpu", sortDir=-1, cat="All", grouped=true, paused=false;
 let selected = null; // {type:'pid', pid} | {type:'group', name}
 
 const $ = id => document.getElementById(id);
 const ic = n => `<svg class="ic" aria-hidden="true"><use href="#i-${n}"/></svg>`;
-const outcome = ok => `${ic(ok?"yes":"x")}<span class="sr">${ok?"Done":"Failed"}</span>`;
+const outcome = ok => `${ic(ok?"yes":"x")}<span class="sr">${ok?tt`Done`:tt`Failed`}</span>`;
 // Session key written by the server in the page. Kept only in memory: browsers save their storage in files that other programs can read
 const [KEY="",READ_KEY=""] = document.querySelector('meta[name="session-key"]').content.split(" ");
 try{ sessionStorage.removeItem("session-key"); }catch(e){}
@@ -551,7 +567,7 @@ async function getJson(url, limit=20000){
 }
 function setStale(on){
   const el=$("staleNote");
-  if(on && el.hidden) el.textContent=`The server is not answering or reported an error: the data shown may be out of date (last update ${new Date(lastOk).toLocaleTimeString("en-GB")}). Was the monitor closed?`;
+  if(on && el.hidden) el.textContent=tt`The server is not answering or reported an error: the data shown may be out of date (last update ${new Date(lastOk).toLocaleTimeString(LOCALE)}). Was the monitor closed?`;
   el.hidden=!on;
 }
 // A saved report can hold a single object, {} or null where a list is expected
@@ -579,13 +595,13 @@ function later(name, fn, ms){
   timers[name]=setTimeout(()=>{ if(document.hidden) deferred.set(name,fn); else fn(); }, ms);
 }
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-function fmtB(b){ if(!(b>=1)) return "0 B"; const u=["B","KB","MB","GB","TB"]; let i=Math.floor(Math.log(b)/Math.log(1024)); i=Math.min(i,4); return (b/1024**i).toFixed(i>=3?2:(i?1:0))+" "+u[i]; }
+function fmtB(b){ if(!(b>=1)) return "0 B"; const u=["B","KB","MB","GB","TB"]; let i=Math.floor(Math.log(b)/Math.log(1024)); i=Math.min(i,4); return decimals(b/1024**i,i>=3?2:(i?1:0))+" "+u[i]; }
 function fmtRate(b){ return b<1024 ? (b?"<1 KB/s":"–") : fmtB(b)+"/s"; }
-function fmtDur(s){ s=Math.floor(s); const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60); return (d?d+"d ":"")+(h?h+"h ":"")+m+"m"; }
+function fmtDur(s){ s=Math.floor(s); const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60); return (d?tt`${d}d`+" ":"")+(h?h+"h ":"")+m+"m"; }
 let toastTimer=null, said="";
 // Spoken by screen readers: state changes of long operations, not every progress update
 function announce(t){ if(t!==said){ said=t; $("sr").textContent=t; } }
-function toast(t){ const e=$("toast"); e.textContent=t||"Done."; e.classList.add("show"); clearTimeout(toastTimer); toastTimer=setTimeout(()=>e.classList.remove("show"),Math.max(3000,String(t||"").length*70)); }
+function toast(t){ const e=$("toast"); e.textContent=t||tt`Done.`; e.classList.add("show"); clearTimeout(toastTimer); toastTimer=setTimeout(()=>e.classList.remove("show"),Math.max(3000,String(t||"").length*70)); }
 const iconState = {}; // exe path -> "loading" | "ok" | "none"
 const iconUrl = path => "/api/icon?k=" + READ_KEY + "&path=" + encodeURIComponent(path);
 let renderQueued = false;
@@ -608,11 +624,11 @@ function icoHtml(p){
 }
 const describe = p => p.explain || (p.file_desc && p.file_desc.toLowerCase()!==p.name.toLowerCase() ? p.file_desc : "") || (p.product||"");
 
-$("cats").innerHTML = CATS.map(c=>`<button class="chip${c===cat?" on":""}" data-c="${c}" aria-pressed="${c===cat}">${c}</button>`).join("");
+$("cats").innerHTML = CATS.map(c=>`<button class="chip${c===cat?" on":""}" data-c="${c}" aria-pressed="${c===cat}">${translated(c)}</button>`).join("");
 $("cats").onclick = e => { const c=e.target.dataset.c; if(!c) return; cat=c; [...$("cats").children].forEach(b=>{ b.classList.toggle("on",b.dataset.c===c); b.setAttribute("aria-pressed",b.dataset.c===c); }); render(); };
 $("group").onclick = () => { grouped=!grouped; $("group").classList.toggle("on",grouped); $("group").setAttribute("aria-pressed",grouped); render(); };
 $("q").oninput = render;
-function drawPause(){ $("pause").innerHTML = paused ? ic("play")+"Resume" : ic("pause")+"Pause"; }
+function drawPause(){ $("pause").innerHTML = paused ? ic("play")+tt`Resume` : ic("pause")+tt`Pause`; }
 $("pause").onclick = () => { paused=!paused; drawPause(); };
 drawPause();
 document.querySelectorAll("#view-proc th").forEach(th => th.onclick = () => {
@@ -666,7 +682,7 @@ function matches(p, q){
   return q.split(/\s+/).every(t=>hay.includes(t));
 }
 
-const CAN={yes:["yes","Yes"],caution:["care","With care"],no:["no","No"]}, CAN_ORDER={yes:0,caution:1,no:2};
+const CAN={yes:["yes",tt`Yes`],caution:["care",tt`With care`],no:["no",tt`No`]}, CAN_ORDER={yes:0,caution:1,no:2};
 let hoverTable = false, lastOrder = null;
 $("rows").addEventListener("mouseenter", () => hoverTable = true);
 $("rows").addEventListener("mouseleave", () => { hoverTable = false; render(); });
@@ -700,15 +716,15 @@ function render(){
       `<div class="pname">${icoHtml(r)}
         <div style="min-width:0"><div class="t"><button type="button" class="rowbtn" aria-haspopup="dialog">${esc(r.name)}${n>1?`<span class="cnt">×${n}</span>`:""}</button></div>
         <div class="d">${esc(describe(r)||r.company||"")}</div></div></div>`,
-      r.warning ? `<span class="can bad" title="Suspicious location">${ic("warn")}<span class="w">Suspicious</span></span>`
+      r.warning ? `<span class="can bad" title="${tt`Suspicious location`}">${ic("warn")}<span class="w">${tt`Suspicious`}</span></span>`
         : CAN[r.closable] ? `<span class="can" title="${closeLabel[r.closable]}">${ic(CAN[r.closable][0])}<span class="w">${CAN[r.closable][1]}</span></span>` : "",
-      `<span class="sub">${esc(r.category)}</span>`,
-      `<span class="${r.cpu>=25?"hot":""}">${r.cpu.toFixed(1)}%</span>`,
+      `<span class="sub">${esc(translated(r.category))}</span>`,
+      `<span class="${r.cpu>=25?"hot":""}">${decimals(r.cpu,1)}%</span>`,
       `<span class="${memPct>=10?"hot":""}">${fmtB(r.mem)}</span>`,
-      `<span class="${r.gpu>=25?"hot":""}">${r.gpu>=0.1?r.gpu.toFixed(1)+"%":"–"}</span>`,
+      `<span class="${r.gpu>=25?"hot":""}">${r.gpu>=0.1?decimals(r.gpu,1)+"%":"–"}</span>`,
       fmtRate(r.io_read+r.io_write),
       esc(r.threads||"–"),
-      n===1?esc(r.items[0].pid):`<span class="sub">${n} instances</span>`,
+      n===1?esc(r.items[0].pid):`<span class="sub">${tt`${n} instances`}</span>`,
     ]};
   }));
 }
@@ -716,7 +732,7 @@ const CELL_CLASS=["","","hide-md","num","num","num hide-sm","num hide-sm","num h
 function drawRows(list){
   const body=$("rows"), focused=body.contains(document.activeElement)?document.activeElement:null;
   const at=focused ? focused.closest("tr").sectionRowIndex : -1;
-  if(!list.length){ body.innerHTML=`<tr><td colspan="9" class="empty">No processes found.</td></tr>`; return; }
+  if(!list.length){ body.innerHTML=`<tr><td colspan="9" class="empty">${tt`No processes found.`}</td></tr>`; return; }
   const old=new Map([...body.rows].map(tr=>[tr.dataset.key,tr]));
   const trs=list.map(r=>{
     let tr=old.get(r.key); old.delete(r.key);
@@ -747,25 +763,25 @@ function renderStats(){
   if(s.gpu_available){
     $("s-gpu").textContent=s.gpu.toFixed(0)+"%"; $("m-gpu").style.width=Math.min(100,s.gpu)+"%";
     const names=(s.gpu_names||[]).join(" + ");
-    $("s-gpu2").textContent=`VRAM in use ${fmtB(s.gpu_mem)}`+(names?` · ${names}`:""); $("s-gpu2").title=names;
-  } else { $("s-gpu").textContent="n/a"; $("s-gpu2").textContent="GPU counters not available"; }
+    $("s-gpu2").textContent=tt`VRAM in use ${fmtB(s.gpu_mem)}`+(names?` · ${names}`:""); $("s-gpu2").title=names;
+  } else { $("s-gpu").textContent=tt`n/a`; $("s-gpu2").textContent=tt`GPU counters not available`; }
   $("s-count").textContent=s.count;
-  $("s-uptime").textContent="PC on for "+fmtDur(Date.now()/1000-s.boot);
+  $("s-uptime").textContent=tt`PC on for ${fmtDur(Date.now()/1000-s.boot)}`;
   if(s.health&&s.health.ok){
-    const n=s.health.since_boot, b=$("hbadge");
+    const n=s.health.since_boot, b=$("hbadge"), text=n===1?tt`1 critical event since startup`:tt`${esc(n)} critical events since startup`;
     b.className="hbadge "+(n?"bad":"ok");
-    if(n>(b._n||0)) announce(`${n} critical event${n===1?"":"s"} since startup`);
+    if(n>(b._n||0)) announce(text);
     b._n=n;
-    setHtml(b, n ? `${ic("warn")}${esc(n)} critical event${n===1?"":"s"} since startup` : `${ic("yes")}No critical errors since startup`);
+    setHtml(b, n ? ic("warn")+text : ic("yes")+tt`No critical errors since startup`);
     $("tabHealthCnt").hidden=!n; $("tabHealthCnt").textContent=n;
   } else if(s.health&&s.health.error){
-    $("hbadge").className="hbadge"; setHtml($("hbadge"),ic("warn")+"Health: event log not readable"); $("tabHealthCnt").hidden=true;
+    $("hbadge").className="hbadge"; setHtml($("hbadge"),ic("warn")+tt`Health: event log not readable`); $("tabHealthCnt").hidden=true;
   }
   if(s.net&&s.net.up){
     $("s-net").textContent=`↓ ${fmtRate(s.net.rx)}  ↑ ${fmtRate(s.net.tx)}`;
     $("s-net2").textContent=`${s.net.iface} · ${s.net.speed>=1000?(s.net.speed/1000)+" Gbit/s":s.net.speed+" Mbit/s"}`;
-  } else { $("s-net").textContent="n/a"; $("s-net2").textContent="No active network adapter"; }
-  $("sub").textContent=`v${s.version} · ${s.cpu_count} logical cores · updated at ${new Date(data.time*1000).toLocaleTimeString("en-GB")}`;
+  } else { $("s-net").textContent=tt`n/a`; $("s-net2").textContent=tt`No active network adapter`; }
+  $("sub").textContent=`v${s.version} · ${tt`${s.cpu_count} logical cores · updated at ${new Date(data.time*1000).toLocaleTimeString(LOCALE)}`}`;
   $("adminNote").hidden=s.admin;
   say();
 }
@@ -952,57 +968,57 @@ function headerFor(p, sub){
   $("d-title").textContent=p.name; $("d-sub").textContent=sub;
   openDrawer();
 }
-const closeLabel = {"yes":"Safe to close","caution":"Better not to close","no":"Do not close: critical for Windows"};
+const closeLabel = {"yes":tt`Safe to close`,"caution":tt`Better not to close`,"no":tt`Do not close: critical for Windows`};
 function explainBlock(p){
-  const txt = p.explain || p.summary || describe(p) || "No description available for this executable.";
+  const txt = p.explain || p.summary || describe(p) || tt`No description available for this executable.`;
   return `${p.warning?`<div class="alert">${ic("warn")} ${esc(p.warning)}</div>`:""}
-  <div class="sec"><h3>What it does / what it's for</h3><div class="explain">${esc(txt)}
+  <div class="sec"><h3>${tt`What it does / what it's for`}</h3><div class="explain">${esc(txt)}
     <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <span class="close-badge close-${esc(p.closable)}">${closeLabel[p.closable]||""}</span>
-      <a class="sub" href="https://www.google.com/search?q=${encodeURIComponent(p.name+" "+(p.company||"")+" process")}" target="_blank" rel="noopener">Search online ↗</a>
+      <a class="sub" href="https://www.google.com/search?q=${encodeURIComponent(p.name+" "+(p.company||"")+(LANG==="it"?" processo":" process"))}" target="_blank" rel="noopener">${tt`Search online ↗`}</a>
     </div></div></div>` + factsBlock(p);
 }
 function factsBlock(p){
   if(!p.facts||!p.facts.length) return "";
-  return `<div class="sec"><h3>Context</h3><ul class="facts">${p.facts.map(([lvl,t])=>`<li class="${esc(lvl)}">${esc(t)}</li>`).join("")}</ul></div>`;
+  return `<div class="sec"><h3>${tt`Context`}</h3><ul class="facts">${p.facts.map(([lvl,t])=>`<li class="${esc(lvl)}">${esc(t)}</li>`).join("")}</ul></div>`;
 }
-const ENGINES={"3D":"3D graphics","VideoDecode":"video decode","VideoEncode":"video encode","Copy":"copy","Compute_0":"compute","Compute_1":"compute","Cuda":"CUDA","VideoProcessing":"video processing"};
+const ENGINES={"3D":tt`3D graphics`,"VideoDecode":tt`video decode`,"VideoEncode":tt`video encode`,"Copy":tt`copy`,"Compute_0":tt`compute`,"Compute_1":tt`compute`,"Cuda":"CUDA","VideoProcessing":tt`video processing`};
 function resTiles(p){
   return `
-    <div class="r"><b>${p.cpu.toFixed(1)}%</b><span>CPU</span></div>
-    <div class="r"><b>${fmtB(p.mem)}</b><span>RAM (working set)</span></div>
-    <div class="r"><b>${fmtB(p.private)}</b><span>Private memory</span></div>
-    <div class="r"><b>${(p.gpu||0).toFixed(1)}%</b><span>GPU${p.gpu>=0.1&&p.gpu_engine?" · "+esc(ENGINES[p.gpu_engine]||p.gpu_engine):""}</span></div>
-    <div class="r"><b>${fmtB(p.gpu_dedicated||0)}</b><span>Dedicated GPU memory</span></div>
-    <div class="r"><b>${fmtB(p.gpu_shared||0)}</b><span>Shared GPU memory</span></div>
-    <div class="r"><b>${fmtRate(p.io_read)}</b><span>Disk read</span></div>
-    <div class="r"><b>${fmtRate(p.io_write)}</b><span>Disk write</span></div>
-    <div class="r"><b>${esc(p.threads)}</b><span>Threads</span></div>`;
+    <div class="r"><b>${decimals(p.cpu,1)}%</b><span>CPU</span></div>
+    <div class="r"><b>${fmtB(p.mem)}</b><span>${tt`RAM (working set)`}</span></div>
+    <div class="r"><b>${fmtB(p.private)}</b><span>${tt`Private memory`}</span></div>
+    <div class="r"><b>${decimals(p.gpu||0,1)}%</b><span>GPU${p.gpu>=0.1&&p.gpu_engine?" · "+esc(ENGINES[p.gpu_engine]||p.gpu_engine):""}</span></div>
+    <div class="r"><b>${fmtB(p.gpu_dedicated||0)}</b><span>${tt`Dedicated GPU memory`}</span></div>
+    <div class="r"><b>${fmtB(p.gpu_shared||0)}</b><span>${tt`Shared GPU memory`}</span></div>
+    <div class="r"><b>${fmtRate(p.io_read)}</b><span>${tt`Disk read`}</span></div>
+    <div class="r"><b>${fmtRate(p.io_write)}</b><span>${tt`Disk write`}</span></div>
+    <div class="r"><b>${esc(p.threads)}</b><span>${tt`Threads`}</span></div>`;
 }
 function servicesBlock(svcs){
   if(!svcs||!svcs.length) return "";
-  return `<div class="sec"><h3>Hosted services (${svcs.length})</h3>${svcs.map(s=>`<div class="svc"><b>${esc(s.display)}</b> <span class="n">${esc(s.name)}</span>${s.description?`<p>${esc(s.description)}</p>`:""}</div>`).join("")}</div>`;
+  return `<div class="sec"><h3>${tt`Hosted services (${svcs.length})`}</h3>${svcs.map(s=>`<div class="svc"><b>${esc(s.display)}</b> <span class="n">${esc(s.name)}</span>${s.description?`<p>${esc(s.description)}</p>`:""}</div>`).join("")}</div>`;
 }
 function fileBlock(p){
-  return `<div class="sec"><h3>File</h3><div class="kv">
-    <div>Description</div><div>${esc(p.file_desc||"–")}</div>
-    <div>Company</div><div>${esc(p.company||"–")}</div>
-    <div>Product</div><div>${esc(p.product||"–")}</div>
-    <div>Version</div><div>${esc(p.version||"–")}</div>
-    <div>Path</div><div>${esc(p.exe||"–")}</div>
-    <div>Location</div><div>${esc(p.location)}</div></div></div>`;
+  return `<div class="sec"><h3>${tt`File`}</h3><div class="kv">
+    <div>${tt`Description`}</div><div>${esc(p.file_desc||"–")}</div>
+    <div>${tt`Company`}</div><div>${esc(p.company||"–")}</div>
+    <div>${tt`Product`}</div><div>${esc(p.product||"–")}</div>
+    <div>${tt`Version`}</div><div>${esc(p.version||"–")}</div>
+    <div>${tt`Path`}</div><div>${esc(p.exe||"–")}</div>
+    <div>${tt`Location`}</div><div>${esc(p.location)}</div></div></div>`;
 }
 
 function openGroup(name){
   const items=data.processes.filter(p=>p.name.toLowerCase()===name);
   if(!items.length) return closeDrawer();
   const g=groups(items)[0]; selected={type:"group",name};
-  headerFor(g, `${items.length} instance${items.length===1?"":"s"} · ${g.category}`);
+  headerFor(g, `${items.length===1?tt`1 instance`:tt`${items.length} instances`} · ${translated(g.category)}`);
   const svcs=items.flatMap(p=>p.services||[]);
   $("d-body").innerHTML = explainBlock(g) + `
-  <div class="sec"><h3>Total resources</h3><div class="res">${resTiles(g)}</div></div>
-  <div class="sec"><h3>Instances</h3><table><thead><tr><th>PID</th><th>Role / services</th><th class="num">CPU</th><th class="num">GPU</th><th class="num">RAM</th></tr></thead><tbody>
-    ${items.sort((a,b)=>b.mem-a.mem).map(p=>`<tr class="inst" data-pid="${esc(p.pid)}"><td><button type="button" class="linkbtn" aria-label="Details of process ${esc(p.pid)}">${esc(p.pid)}</button></td><td class="sub">${esc((p.services||[]).map(s=>s.display).join(", ")||(p.windows||[])[0]||(p.role||"").split(":")[0]||(p.parent_name&&p.parent_name.toLowerCase()!==p.name.toLowerCase()?"Main process":"")||p.user||"")}</td><td class="num">${p.cpu.toFixed(1)}%</td><td class="num">${p.gpu>=0.1?p.gpu.toFixed(1)+"%":"–"}</td><td class="num">${fmtB(p.mem)}</td></tr>`).join("")}
+  <div class="sec"><h3>${tt`Total resources`}</h3><div class="res">${resTiles(g)}</div></div>
+  <div class="sec"><h3>${tt`Instances`}</h3><table><thead><tr><th>PID</th><th>${tt`Role / services`}</th><th class="num">CPU</th><th class="num">GPU</th><th class="num">RAM</th></tr></thead><tbody>
+    ${items.sort((a,b)=>b.mem-a.mem).map(p=>`<tr class="inst" data-pid="${esc(p.pid)}"><td><button type="button" class="linkbtn" aria-label="${tt`Details of process ${esc(p.pid)}`}">${esc(p.pid)}</button></td><td class="sub">${esc((p.services||[]).map(s=>s.display).join(", ")||(p.windows||[])[0]||(p.role||"").split(":")[0]||(p.parent_name&&p.parent_name.toLowerCase()!==p.name.toLowerCase()?tt`Main process`:"")||p.user||"")}</td><td class="num">${decimals(p.cpu,1)}%</td><td class="num">${p.gpu>=0.1?decimals(p.gpu,1)+"%":"–"}</td><td class="num">${fmtB(p.mem)}</td></tr>`).join("")}
   </tbody></table></div>` + servicesBlock(svcs) + fileBlock(g);
   $("d-body").querySelectorAll("tr.inst").forEach(tr=>tr.onclick=()=>openPid(+tr.dataset.pid));
   render();
@@ -1011,44 +1027,44 @@ function openGroup(name){
 let detailSeq=0; // a late answer must not be drawn over a newer view of the panel
 async function openPid(pid){
   const p=data.processes.find(x=>x.pid===pid);
-  if(!p) return toast("The process no longer exists.");
+  if(!p) return toast(tt`The process no longer exists.`);
   selected={type:"pid",pid}; const seq=++detailSeq;
-  headerFor(p, `PID ${pid} · ${p.category}${p.user?" · user "+p.user:""}`);
-  const started = p.started ? new Date(p.started*1000).toLocaleString("en-GB") : "–";
+  headerFor(p, `PID ${pid} · ${translated(p.category)}${p.user?" · "+tt`user ${p.user}`:""}`);
+  const started = p.started ? new Date(p.started*1000).toLocaleString(LOCALE) : "–";
   $("d-body").innerHTML = explainBlock(p) + `
-  <div class="sec"><h3>Resources in use</h3><div class="res" id="d-res"></div></div>
+  <div class="sec"><h3>${tt`Resources in use`}</h3><div class="res" id="d-res"></div></div>
   ${servicesBlock(p.services)}
-  <div class="sec"><h3>Runtime</h3><div class="kv" id="d-run">
-    <div>Started</div><div>${started}${p.started?` (${fmtDur(Date.now()/1000-p.started)} ago)`:""}</div>
-    <div>User</div><div>${esc(p.user||"–")}</div>
-    <div>Loading…</div><div></div></div></div>
+  <div class="sec"><h3>${tt`Runtime`}</h3><div class="kv" id="d-run">
+    <div>${tt`Started`}</div><div>${started}${p.started?` (${tt`${fmtDur(Date.now()/1000-p.started)} ago`})`:""}</div>
+    <div>${tt`User`}</div><div>${esc(p.user||"–")}</div>
+    <div>${tt`Loading…`}</div><div></div></div></div>
   ${fileBlock(p)}
   <div class="sec" id="d-net"></div>
-  <div class="sec" id="d-kill"><h3>Actions</h3>${p.closable==="no"?`<div class="sub">This process is critical for Windows: the monitor does not end it.</div>`:`<button class="btn danger" id="killBtn">End process</button>`}</div>`;
+  <div class="sec" id="d-kill"><h3>${tt`Actions`}</h3>${p.closable==="no"?`<div class="sub">${tt`This process is critical for Windows: the monitor does not end it.`}</div>`:`<button class="btn danger" id="killBtn">${tt`End process`}</button>`}</div>`;
   updateRes(p);
   if($("killBtn")) $("killBtn").onclick = () => askKill(p);
   render();
   try{
     const d = await getJson("/api/details?pid="+pid);
     if(seq!==detailSeq||!selected||selected.pid!==pid) return;
-    if(d.error){ $("d-run").innerHTML=`<div>Status</div><div>${esc(d.error)}</div>`; return; }
-    const link = x => `<button type="button" class="linkbtn" data-pid="${esc(x.pid)}">${esc(x.name||"protected process")} (${esc(x.pid)})</button>`;
+    if(d.error){ $("d-run").innerHTML=`<div>${tt`Status`}</div><div>${esc(d.error)}</div>`; return; }
+    const link = x => `<button type="button" class="linkbtn" data-pid="${esc(x.pid)}">${esc(x.name||tt`protected process`)} (${esc(x.pid)})</button>`;
     $("d-run").innerHTML = `
-      <div>Started</div><div>${started}${p.started?` (${fmtDur(Date.now()/1000-p.started)} ago)`:""}</div>
-      <div>User</div><div>${esc(p.user||"–")}</div>
-      <div>Priority</div><div>${esc(d.priority)}</div>
-      <div>Total CPU time</div><div>${esc(d.cpu_time)}s</div>
-      <div>Handles</div><div>${esc(p.handles)}</div>
-      <div>Started by</div><div class="list">${d.parent?link(d.parent):"–"}</div>
-      <div>Child processes</div><div class="list">${asList(d.children).length?asList(d.children).map(link).join(", "):"none"}</div>
-      <div>Working directory</div><div>${esc(d.cwd||"–")}</div>`;
-    if(d.cmdline) $("d-run").insertAdjacentHTML("afterend",`<div style="margin-top:10px"><div class="sub" style="margin-bottom:4px">Command line</div><code>${esc(d.cmdline)}</code></div>`);
+      <div>${tt`Started`}</div><div>${started}${p.started?` (${tt`${fmtDur(Date.now()/1000-p.started)} ago`})`:""}</div>
+      <div>${tt`User`}</div><div>${esc(p.user||"–")}</div>
+      <div>${tt`Priority`}</div><div>${esc(d.priority)}</div>
+      <div>${tt`Total CPU time`}</div><div>${esc(plain(d.cpu_time))}s</div>
+      <div>${tt`Handles`}</div><div>${esc(p.handles)}</div>
+      <div>${tt`Started by`}</div><div class="list">${d.parent?link(d.parent):"–"}</div>
+      <div>${tt`Child processes`}</div><div class="list">${asList(d.children).length?asList(d.children).map(link).join(", "):tt`none`}</div>
+      <div>${tt`Working directory`}</div><div>${esc(d.cwd||"–")}</div>`;
+    if(d.cmdline) $("d-run").insertAdjacentHTML("afterend",`<div style="margin-top:10px"><div class="sub" style="margin-bottom:4px">${tt`Command line`}</div><code>${esc(d.cmdline)}</code></div>`);
     $("d-run").querySelectorAll("button[data-pid]").forEach(a=>a.onclick=()=>openPid(+a.dataset.pid));
-    $("d-net").innerHTML = `<h3>Network connections (${esc(d.connection_count)})</h3>` + (asList(d.connections).length
-      ? `<div class="conn"><b class="sub">Local</b><b class="sub">Remote</b><b class="sub">Status</b>${d.connections.map(c=>`<div>${esc(c.local)}</div><div>${esc(c.remote||"–")}</div><div>${esc(c.status)}</div>`).join("")}</div>`
-      : `<div class="sub">No open network connections.</div>`);
+    $("d-net").innerHTML = `<h3>${tt`Network connections (${esc(d.connection_count)})`}</h3>` + (asList(d.connections).length
+      ? `<div class="conn"><b class="sub">${tt`Local`}</b><b class="sub">${tt`Remote`}</b><b class="sub">${tt`Status`}</b>${d.connections.map(c=>`<div>${esc(c.local)}</div><div>${esc(c.remote||"–")}</div><div>${esc(c.status)}</div>`).join("")}</div>`
+      : `<div class="sub">${tt`No open network connections.`}</div>`);
   }catch(e){
-    if(seq===detailSeq&&selected?.pid===pid) $("d-run").innerHTML=`<div>Status</div><div>The details could not be read.</div>`;
+    if(seq===detailSeq&&selected?.pid===pid) $("d-run").innerHTML=`<div>${tt`Status`}</div><div>${tt`The details could not be read.`}</div>`;
   }
 }
 function updateRes(p){
@@ -1056,9 +1072,9 @@ function updateRes(p){
   el.innerHTML=resTiles(p);
 }
 function askKill(p){
-  const warn = p.closable==="caution" ? "This process is useful to the system: ending it can cause problems. " : "";
-  $("d-kill").innerHTML=`<h3>Actions</h3><div class="explain">${warn}End <b>${esc(p.name)}</b> (PID ${p.pid})? Any unsaved data will be lost.
-    <div style="margin-top:10px;display:flex;gap:8px"><button class="btn danger solid" id="kYes">Yes, end it</button><button class="btn" id="kNo">Cancel</button></div></div>`;
+  const warn = p.closable==="caution" ? tt`This process is useful to the system: ending it can cause problems.`+" " : "";
+  $("d-kill").innerHTML=`<h3>${tt`Actions`}</h3><div class="explain">${warn}${tt`End <b>${esc(p.name)}</b> (PID ${p.pid})? Any unsaved data will be lost.`}
+    <div style="margin-top:10px;display:flex;gap:8px"><button class="btn danger solid" id="kYes">${tt`Yes, end it`}</button><button class="btn" id="kNo">${tt`Cancel`}</button></div></div>`;
   $("kNo").onclick=()=>{ openPid(p.pid); $("killBtn")?.focus(); };
   $("kYes").onclick=()=>once("kill "+p.pid,async()=>{
     $("kYes").disabled=true;
@@ -1075,39 +1091,39 @@ let netRun=null; // opening the panel again while a test runs waits for that one
 async function openNetwork(){
   selected={type:"net"};
   const ico=$("d-ico"); ico.className="ico"; ico.innerHTML=ic("net");
-  $("d-title").textContent="Network test"; $("d-sub").textContent="Connection stability and DNS server comparison";
+  $("d-title").textContent=tt`Network test`; $("d-sub").textContent=tt`Connection stability and DNS server comparison`;
   openDrawer(); const seq=++detailSeq;
-  $("d-body").innerHTML=`<div class="explain" role="status">Test in progress: about 10 seconds and less than 15 KB of traffic. Avoid heavy downloads in the meantime, or the jitter will look higher than it really is.</div>`;
+  $("d-body").innerHTML=`<div class="explain" role="status">${tt`Test in progress: about 10 seconds and less than 15 KB of traffic. Avoid heavy downloads in the meantime, or the jitter will look higher than it really is.`}</div>`;
   render();
   let r;
   netRun ||= getJson("/api/network",90000).finally(()=>{ netRun=null; });
   try{ r=await netRun; if(!r.stability) throw new Error("answer"); }
-  catch(e){ if(seq===detailSeq&&selected?.type==="net") $("d-body").innerHTML=`<div class="alert" role="alert">Test failed: the server did not answer correctly.</div>`; return; }
+  catch(e){ if(seq===detailSeq&&selected?.type==="net") $("d-body").innerHTML=`<div class="alert" role="alert">${tt`Test failed: the server did not answer correctly.`}</div>`; return; }
   if(seq!==detailSeq||selected?.type!=="net") return;
-  announce("Network test completed.");
-  const ms=v=>v==null?"–":v.toFixed(1)+" ms";
+  announce(tt`Network test completed.`);
+  const ms=v=>v==null?"–":decimals(v,1)+" ms";
   const a=r.adapter||{};
   const duplex=a.duplex||"";
   $("d-body").innerHTML=`
-  <div class="sec"><h3>Connection stability</h3>
+  <div class="sec"><h3>${tt`Connection stability`}</h3>
     <ul class="facts"><li class="${esc(r.stability_verdict[0])}">${esc(r.stability_verdict[1])}</li></ul>
-    <table style="margin-top:8px"><thead><tr><th>Destination</th><th class="num">Lost</th><th class="num">Min</th><th class="num">Avg</th><th class="num">Max</th><th class="num">Jitter</th></tr></thead><tbody>
+    <table style="margin-top:8px"><thead><tr><th>${tt`Destination`}</th><th class="num">${tt`Lost`}</th><th class="num">${tt`Min`}</th><th class="num">${tt`Avg`}</th><th class="num">${tt`Max`}</th><th class="num">${tt`Jitter`}</th></tr></thead><tbody>
     ${r.stability.map(s=>`<tr><td>${esc(s.label)}<div class="sub">${esc(s.ip)}</div></td><td class="num ${s.lost?"hot":""}">${esc(s.lost)}/${esc(s.sent)}</td><td class="num">${ms(s.min)}</td><td class="num">${ms(s.avg)}</td><td class="num">${ms(s.max)}</td><td class="num ${s.jitter>15?"hot":""}">${ms(s.jitter)}</td></tr>`).join("")}
     </tbody></table></div>
-  <div class="sec"><h3>DNS servers, fastest first</h3>
+  <div class="sec"><h3>${tt`DNS servers, fastest first`}</h3>
     <ul class="facts"><li class="${esc(r.dns_verdict[0])}">${esc(r.dns_verdict[1])}</li></ul>
-    <table style="margin-top:8px"><thead><tr><th>#</th><th>Server</th><th class="num">Avg</th><th class="num">Median</th><th class="num">Max</th><th class="num">Failed</th></tr></thead><tbody>
+    <table style="margin-top:8px"><thead><tr><th>#</th><th>${tt`Server`}</th><th class="num">${tt`Avg`}</th><th class="num">${tt`Median`}</th><th class="num">${tt`Max`}</th><th class="num">${tt`Failed`}</th></tr></thead><tbody>
     ${[...r.dns].sort((x,y)=>(x.rank||99)-(y.rank||99)).map(d=>`<tr class="${d.current?"sel":""}" style="cursor:default"><td>${esc(d.rank||"–")}</td><td>${esc(d.label)}<div class="sub">${esc(d.ip)}</div></td><td class="num">${ms(d.avg)}</td><td class="num">${ms(d.median)}</td><td class="num">${ms(d.max)}</td><td class="num ${d.failed?"hot":""}">${esc(d.failed)}</td></tr>`).join("")}
     </tbody></table></div>
-  ${a.iface?`<div class="sec"><h3>Network adapter</h3><div class="kv">
-    <div>Interface</div><div>${esc(a.iface)}</div>
-    <div>Link</div><div>${a.speed>=1000?(a.speed/1000)+" Gbit/s":esc(a.speed)+" Mbit/s"}${duplex?" · "+esc(duplex)+" duplex":""}</div>
-    <div>Receive / send errors</div><div class="${a.errin+a.errout?"hot":""}">${esc(a.errin)} / ${esc(a.errout)}</div>
-    <div>Dropped packets</div><div class="${a.dropin+a.dropout?"hot":""}">${esc(a.dropin)} / ${esc(a.dropout)}</div>
-    <div>Since startup</div><div>↓ ${fmtB(a.rx_total)} · ↑ ${fmtB(a.tx_total)}</div></div></div>`:""}
-  <div class="sec"><h3>How to read the numbers</h3><ul class="facts">${r.notes.map(n=>`<li>${esc(n)}</li>`).join("")}</ul>
-    <div class="sub" style="margin-top:8px">Duration ${esc(r.duration)} s · about ${esc(r.traffic_kb)} KB of traffic generated · ${new Date(r.time*1000).toLocaleTimeString("en-GB")}</div></div>
-  <div class="sec"><button class="btn" id="netAgain">${ic("again")}Run the test again</button></div>`;
+  ${a.iface?`<div class="sec"><h3>${tt`Network adapter`}</h3><div class="kv">
+    <div>${tt`Interface`}</div><div>${esc(a.iface)}</div>
+    <div>${tt`Link`}</div><div>${a.speed>=1000?(a.speed/1000)+" Gbit/s":esc(a.speed)+" Mbit/s"}${duplex?" · "+esc(duplex)+" duplex":""}</div>
+    <div>${tt`Receive / send errors`}</div><div class="${a.errin+a.errout?"hot":""}">${esc(a.errin)} / ${esc(a.errout)}</div>
+    <div>${tt`Dropped packets`}</div><div class="${a.dropin+a.dropout?"hot":""}">${esc(a.dropin)} / ${esc(a.dropout)}</div>
+    <div>${tt`Since startup`}</div><div>↓ ${fmtB(a.rx_total)} · ↑ ${fmtB(a.tx_total)}</div></div></div>`:""}
+  <div class="sec"><h3>${tt`How to read the numbers`}</h3><ul class="facts">${r.notes.map(n=>`<li>${esc(n)}</li>`).join("")}</ul>
+    <div class="sub" style="margin-top:8px">${tt`Duration ${esc(r.duration)} s · about ${esc(r.traffic_kb)} KB of traffic generated`} · ${new Date(r.time*1000).toLocaleTimeString(LOCALE)}</div></div>
+  <div class="sec"><button class="btn" id="netAgain">${ic("again")}${tt`Run the test again`}</button></div>`;
   $("netAgain").onclick=openNetwork;
 }
 $("nettest").onclick=openNetwork;
@@ -1137,15 +1153,16 @@ $("hbadge").onclick=()=>setView("health");
 
 // ---------- system health
 let health=null, healthTimer=null, shownReport=null, reportData=null, reportCat="all", showMinor=false, lastJobState=null;
-const fmtTs = t => t ? new Date(t*1000).toLocaleString("en-GB",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}) : "–";
-const fmtIso = s => s ? new Date(s).toLocaleString("en-GB",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}) : "–";
-try{ const l=localStorage.getItem("crash.lang"); if(l) $("h-lang").value=l; }catch(e){}
+const fmtTs = t => t ? new Date(t*1000).toLocaleString(LOCALE,{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}) : "–";
+const fmtIso = s => s ? new Date(s).toLocaleString(LOCALE,{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}) : "–";
+$("h-lang").value=LANG;
+try{ $("h-lang").value=localStorage.getItem("crash.lang")||LANG; }catch(e){}
 $("h-lang").onchange=()=>{ try{ localStorage.setItem("crash.lang",$("h-lang").value); }catch(e){} };
 $("h-mode").onchange=()=>{ $("h-windbg-l").hidden = $("h-mode").value!=="full"; };
 $("h-run").onclick=async()=>{
   const q=new URLSearchParams({mode:$("h-mode").value, days:$("h-days").value, lang:$("h-lang").value, windbg:$("h-windbg").checked?"install":"skip"});
   $("h-run").disabled=true;
-  await once("h-run",async()=>{ const r=await post("/api/health/run?"+q); if(!r.ok){ toast(r.msg||"Could not start the analysis."); $("h-run").disabled=false; } });
+  await once("h-run",async()=>{ const r=await post("/api/health/run?"+q); if(!r.ok){ toast(r.msg||tt`Could not start the analysis.`); $("h-run").disabled=false; } });
   loadHealth();
 };
 $("h-reports").onchange=()=>loadReport($("h-reports").value);
@@ -1158,16 +1175,16 @@ async function loadHealth(){
 
 function renderHealth(){
   const s=health.sentinel, order=["gpu","whea","crash","bsod"];
-  setHtml($("h-cards"), s.ok===false && s.error ? `<div class="alert">Event log not readable: ${esc(s.error)}</div>` : order.map(k=>{
+  setHtml($("h-cards"), s.ok===false && s.error ? `<div class="alert">${tt`Event log not readable: ${esc(s.error)}`}</div>` : order.map(k=>{
     const c=s.cats[k]; if(!c) return "";
     return `<div class="hcard ${c.boot?"bad":""}"><div class="sub">${esc(c.label)}</div><div class="n">${esc(c.boot)}</div>
-      <div class="sub" style="font-size:12px">since startup · ${esc(c.week)} in the last 7 days${c.last?` · last ${fmtTs(c.last)}`:""}</div></div>`;
+      <div class="sub" style="font-size:12px">${tt`since startup · ${esc(c.week)} in the last 7 days`}${c.last?` · ${tt`last ${fmtTs(c.last)}`}`:""}</div></div>`;
   }).join(""));
   const rec=asList(s.recent).slice(0,10);
-  setHtml($("h-recent"), rec.length ? `<div class="tbl-wrap"><table><thead><tr><th>When</th><th>Type</th><th>Source</th><th>Message</th></tr></thead><tbody>
-    ${rec.map(r=>`<tr><td style="white-space:nowrap">${fmtTs(r.ts)}${r.since_boot?' <span class="sev HIGH">since startup</span>':""}</td><td>${esc(r.label)}</td><td style="white-space:nowrap">${esc(r.provider)} ${esc(r.id)}</td><td class="sub">${esc(r.msg||"(no message)")}</td></tr>`).join("")}
-    </tbody></table></div><div class="sub" style="margin-top:6px">Updated ${fmtTs(s.updated)}. Showing the latest 10 events from the last 7 days.</div>`
-    : `<div class="sub">${s.ok?"No critical events in the last 7 days.":s.error?"Events not available: the event log could not be read.":"Reading events…"}</div>`);
+  setHtml($("h-recent"), rec.length ? `<div class="tbl-wrap"><table><thead><tr><th>${tt`When`}</th><th>${tt`Type`}</th><th>${tt`Source`}</th><th>${tt`Message`}</th></tr></thead><tbody>
+    ${rec.map(r=>`<tr><td style="white-space:nowrap">${fmtTs(r.ts)}${r.since_boot?` <span class="sev HIGH">${tt`since startup`}</span>`:""}</td><td>${esc(r.label)}</td><td style="white-space:nowrap">${esc(r.provider)} ${esc(r.id)}</td><td class="sub">${esc(r.msg||tt`(no message)`)}</td></tr>`).join("")}
+    </tbody></table></div><div class="sub" style="margin-top:6px">${tt`Updated ${fmtTs(s.updated)}. Showing the latest 10 events from the last 7 days.`}</div>`
+    : `<div class="sub">${s.ok?tt`No critical events in the last 7 days.`:s.error?tt`Events not available: the event log could not be read.`:tt`Reading events…`}</div>`);
 
   say();
 
@@ -1178,11 +1195,11 @@ function renderHealth(){
   if(j){
     const el=Math.round(((j.finished||Date.now()/1000)-j.started));
     const pct = j.state==="done" ? 100 : Math.round(100*(j.step||0)/(j.total||8));
-    const label={starting:"Waiting for permission",running:"Running",cancelling:"Stopping…",done:"Completed",error:"Error",cancelled:"Canceled"}[j.state]||j.state;
-    if(j.state!==lastJobState || j.state==="running") announce(`Crash analysis: ${label}${j.state==="running"?`, step ${j.step} of ${j.total}`:""}`);
-    html = `<div class="prog" role="progressbar" aria-label="Crash analysis" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${esc(pct)}"><i style="width:${esc(pct)}%"></i></div>
-      <div class="ctl" style="justify-content:space-between"><div><b>${label}</b> · ${j.mode==="full"?"full analysis":"quick analysis"} · ${fmtDur(el)}${j.text?` · <span class="sub">${esc(j.text)}${j.state==="running"?` (step ${esc(j.step)}/${esc(j.total)})`:""}</span>`:""}</div>
-      ${j.state==="running"?`<button class="btn danger" id="h-cancel">Stop</button>`:""}</div>
+    const label={starting:tt`Waiting for permission`,running:tt`Running`,cancelling:tt`Stopping…`,done:tt`Completed`,error:tt`Error`,cancelled:tt`Canceled`}[j.state]||j.state;
+    if(j.state!==lastJobState || j.state==="running") announce(`${tt`Crash analysis`}: ${label}${j.state==="running"?`, ${tt`step ${j.step} of ${j.total}`}`:""}`);
+    html = `<div class="prog" role="progressbar" aria-label="${tt`Crash analysis`}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${esc(pct)}"><i style="width:${esc(pct)}%"></i></div>
+      <div class="ctl" style="justify-content:space-between"><div><b>${label}</b> · ${j.mode==="full"?tt`full analysis`:tt`quick analysis`} · ${fmtDur(el)}${j.text?` · <span class="sub">${esc(j.text)}${j.state==="running"?` (${tt`step ${esc(j.step)} of ${esc(j.total)}`})`:""}</span>`:""}</div>
+      ${j.state==="running"?`<button class="btn danger" id="h-cancel">${tt`Stop`}</button>`:""}</div>
       ${j.message?`<div class="${j.state==="error"?"alert":"notice"}" style="margin:8px 0 0">${esc(j.message)}</div>`:""}`;
   }
   setHtml($("h-job"), html);
@@ -1192,7 +1209,7 @@ function renderHealth(){
   const reps=health.reports||[];
   $("h-report-panel").hidden=!reps.length;
   const sel=$("h-reports"), cur=sel.value;
-  setHtml(sel, reps.map(r=>`<option value="${esc(r.id)}">${fmtIso(r.generated)} · ${r.mode==="full"?"full":"quick"} · ${esc(r.days)} days · ${esc(String(r.lang).toUpperCase())}${r.high?` · ${esc(r.high)} severe`:""}</option>`).join(""));
+  setHtml(sel, reps.map(r=>`<option value="${esc(r.id)}">${fmtIso(r.generated)} · ${r.mode==="full"?tt`full`:tt`quick`} · ${tt`${esc(r.days)} days`} · ${esc(String(r.lang).toUpperCase())}${r.high?` · ${tt`${esc(r.high)} severe`}`:""}</option>`).join(""));
   const justDone = j && j.state==="done" && lastJobState && lastJobState!=="done";
   lastJobState = j?.state || null;
   const want = justDone ? j.id : (cur && reps.some(r=>r.id===cur) ? cur : reps[0]?.id);
@@ -1209,7 +1226,7 @@ async function loadReport(id){
 }
 
 function tableFrom(rows){
-  if(!rows||!rows.length) return `<div class="sub">No data.</div>`;
+  if(!rows||!rows.length) return `<div class="sub">${tt`No data.`}</div>`;
   const cols=Object.keys(rows[0]).filter(c=>c!=="Search");
   const g=rows[0].Search!==undefined;
   const fmt=v=> v==null ? "" : (typeof v==="string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(v)) ? fmtIso(v) : String(v);
@@ -1220,56 +1237,56 @@ function tableFrom(rows){
 
 function renderReport(){
   const r=reportData, el=$("h-report");
-  if(!r||!r.findings){ el._html=null; el.innerHTML=`<div class="alert">Could not read the report.</div>`; return; }
+  if(!r||!r.findings){ el._html=null; el.innerHTML=`<div class="alert">${tt`Could not read the report.`}</div>`; return; }
   const cats=r.cats||{};
   const findings=asList(r.findings), gpuLinks=asList(r.gpuLinks), whea=asList(r.whea), windbg=asList(r.windbg);
   const evs=asList(r.events).filter(e=>(reportCat==="all"||e.cat===reportCat)&&(showMinor||e.sev!=="low"));
   const lbl=r.labels||{};
   setHtml(el, `
-    <div class="sub" style="margin-top:6px">${esc(r.computer)} · ${esc(r.model)} · ${fmtIso(r.generated)} · last ${esc(r.days)} days · ${r.mode==="full"?"full analysis":"quick analysis"} · duration ${fmtDur(r.duration||0)} · Crash Analyzer ${esc(r.version)}</div>
+    <div class="sub" style="margin-top:6px">${esc(r.computer)} · ${esc(r.model)} · ${fmtIso(r.generated)} · ${tt`last ${esc(r.days)} days`} · ${r.mode==="full"?tt`full analysis`:tt`quick analysis`} · ${tt`duration ${fmtDur(r.duration||0)}`} · Crash Analyzer ${esc(r.version)}</div>
     <div class="main-hyp">${esc(r.main)}</div>
     <div class="ctl" style="margin-bottom:12px">
-      <a class="btn" href="/api/health/file?id=${encodeURIComponent(r.id)}&name=REPORT.html&k=${READ_KEY}" target="_blank" rel="noopener">Open the full report ↗</a>
-      <a class="btn" href="/api/health/file?id=${encodeURIComponent(r.id)}&name=REPORT.txt&k=${READ_KEY}" target="_blank" rel="noopener">Text version</a>
-      <button class="btn" id="h-open">${ic("folder")}Open folder / ZIP to send</button>
+      <a class="btn" href="/api/health/file?id=${encodeURIComponent(r.id)}&name=REPORT.html&k=${READ_KEY}" target="_blank" rel="noopener">${tt`Open the full report ↗`}</a>
+      <a class="btn" href="/api/health/file?id=${encodeURIComponent(r.id)}&name=REPORT.txt&k=${READ_KEY}" target="_blank" rel="noopener">${tt`Text version`}</a>
+      <button class="btn" id="h-open">${ic("folder")}${tt`Open folder / ZIP to send`}</button>
     </div>
     <div class="ctl" style="margin-bottom:12px">${asList(r.kpis).map(k=>`<span class="chip" style="cursor:default"><span class="dot" style="background:${esc(k.color)}"></span><b>${esc(k.count)}</b>&nbsp;${esc(k.label)}</span>`).join("")}</div>
-    <div class="sec"><h3>Findings and what to do (${findings.length})</h3>
+    <div class="sec"><h3>${tt`Findings and what to do (${findings.length})`}</h3>
       ${findings.map(f=>`<div class="find ${esc(f.sev)}"><span class="sev ${esc(f.sev)}">${esc(lbl[f.sev]||f.sev)}</span><b>${esc(f.title)}</b>
-        <p class="sub">${esc(f.detail)}</p><p><b>What to do:</b> ${esc(f.action)}</p>
-        <div class="ctl" style="font-size:12.5px">${f.link&&cats[f.link]?`<a href="#" data-cat="${esc(f.link)}">Show ${esc(cats[f.link].count)} related event${cats[f.link].count===1?"":"s"} ↓</a>`:""}${safeUrl(f.url)?`<a href="${esc(f.url)}" target="_blank" rel="noopener">Search on Google ↗</a>`:""}</div></div>`).join("")}
+        <p class="sub">${esc(f.detail)}</p><p><b>${tt`What to do:`}</b> ${esc(f.action)}</p>
+        <div class="ctl" style="font-size:12.5px">${f.link&&cats[f.link]?`<a href="#" data-cat="${esc(f.link)}">${cats[f.link].count===1?tt`Show the related event ↓`:tt`Show ${esc(cats[f.link].count)} related events ↓`}</a>`:""}${safeUrl(f.url)?`<a href="${esc(f.url)}" target="_blank" rel="noopener">${tt`Search on Google ↗`}</a>`:""}</div></div>`).join("")}
     </div>
-    ${gpuLinks.length?`<div class="sec"><h3>Graphics card PCIe link</h3>${tableFrom(gpuLinks)}</div>`:""}
-    ${whea.length?`<div class="sec"><h3>WHEA hardware errors by device</h3>${tableFrom(whea)}</div>`:""}
-    ${windbg.length?`<div class="sec"><h3>WinDbg dump analysis</h3>${tableFrom(windbg)}</div>`:""}
-    ${r.tests&&Object.keys(r.tests).length?`<div class="sec"><h3>Tests run</h3><div class="kv">${Object.entries(r.tests).map(([k,v])=>`<div>${esc(k)}</div><div>${esc(v)}</div>`).join("")}</div></div>`:""}
-    <div class="sec" id="h-events"><h3>Events (newest first)</h3>
+    ${gpuLinks.length?`<div class="sec"><h3>${tt`Graphics card PCIe link`}</h3>${tableFrom(gpuLinks)}</div>`:""}
+    ${whea.length?`<div class="sec"><h3>${tt`WHEA hardware errors by device`}</h3>${tableFrom(whea)}</div>`:""}
+    ${windbg.length?`<div class="sec"><h3>${tt`WinDbg dump analysis`}</h3>${tableFrom(windbg)}</div>`:""}
+    ${r.tests&&Object.keys(r.tests).length?`<div class="sec"><h3>${tt`Tests run`}</h3><div class="kv">${Object.entries(r.tests).map(([k,v])=>`<div>${esc(k)}</div><div>${esc(v)}</div>`).join("")}</div></div>`:""}
+    <div class="sec" id="h-events"><h3>${tt`Events (newest first)`}</h3>
       <div class="ctl" style="margin-bottom:8px">
-        <button class="chip ${reportCat==="all"?"on":""}" data-cat="all">All</button>
+        <button class="chip ${reportCat==="all"?"on":""}" data-cat="all">${tt`All`}</button>
         ${Object.entries(cats).filter(([k,c])=>c.count).map(([k,c])=>`<button class="chip ${reportCat===k?"on":""}" data-cat="${esc(k)}"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.label)} ${esc(c.count)}</button>`).join("")}
-        <label class="sub"><input type="checkbox" id="h-minor" ${showMinor?"checked":""}> also show minor events</label>
+        <label class="sub"><input type="checkbox" id="h-minor" ${showMinor?"checked":""}> ${tt`also show minor events`}</label>
       </div>
-      ${evs.length?`<div class="tbl-wrap"><table><thead><tr><th>When</th><th>Category</th><th>Event</th><th></th></tr></thead><tbody>
+      ${evs.length?`<div class="tbl-wrap"><table><thead><tr><th>${tt`When`}</th><th>${tt`Category`}</th><th>${tt`Event`}</th><th></th></tr></thead><tbody>
         ${evs.slice(0,300).map(e=>`<tr><td style="white-space:nowrap">${fmtIso(e.when)}</td><td style="white-space:nowrap"><span class="dot" style="background:${esc(cats[e.cat]?.color||"#888")}"></span>${esc(cats[e.cat]?.label||e.cat)}</td>
           <td><b>${esc(e.title)}</b>${e.detail?`<div class="sub" style="font-size:12px">${esc(e.detail)}</div>`:""}</td><td>${safeUrl(e.url)?`<a href="${esc(e.url)}" target="_blank" rel="noopener">Google ↗</a>`:""}</td></tr>`).join("")}
-      </tbody></table></div>${evs.length>300?`<div class="sub" style="margin-top:6px">Showing 300 of ${evs.length} events: the full report contains all of them.</div>`:""}`
-      :`<div class="sub">No ${showMinor?"":"major "}events in this category.</div>`}
+      </tbody></table></div>${evs.length>300?`<div class="sub" style="margin-top:6px">${tt`Showing 300 of ${evs.length} events: the full report contains all of them.`}</div>`:""}`
+      :`<div class="sub">${showMinor?tt`No events in this category.`:tt`No major events in this category.`}</div>`}
     </div>`);
   el.querySelectorAll("[data-cat]").forEach(a=>a.onclick=ev=>{ ev.preventDefault(); reportCat=a.dataset.cat; renderReport(); $("h-events").scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"}); });
   $("h-minor").onchange=()=>{ showMinor=$("h-minor").checked; renderReport(); };
-  $("h-open").onclick=()=>once("h-open",async()=>{ const o=await post("/api/health/open?id="+encodeURIComponent(r.id)); if(!o.ok) toast(o.msg||"The folder could not be opened."); });
+  $("h-open").onclick=()=>once("h-open",async()=>{ const o=await post("/api/health/open?id="+encodeURIComponent(r.id)); if(!o.ok) toast(o.msg||tt`The folder could not be opened.`); });
 }
 // ---------- shared helpers
 async function post(url, body){
   let r, d={};
   try{ r=await api(url,{method:"POST",headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined}); }
-  catch(e){ return {ok:false, msg:"Server unreachable.", message:"Server unreachable."}; }
+  catch(e){ return {ok:false, msg:tt`Server unreachable.`, message:tt`Server unreachable.`}; }
   try{ d=await r.json(); }catch(e){}
-  const msg=d.msg||d.message||(r.ok?"":`The server answered with an error (HTTP ${r.status}).`);
+  const msg=d.msg||d.message||(r.ok?"":tt`The server answered with an error (HTTP ${r.status}).`);
   return {...d, ok:r.ok&&d.ok!==false, msg, message:msg};
 }
 let modalN=0;
-function modal(title, html, okLabel="Confirm", cancelLabel="Cancel"){
+function modal(title, html, okLabel=tt`Confirm`, cancelLabel=tt`Cancel`){
   return new Promise(resolve=>{
     const opener=document.activeElement, key=opener&&focusKey(opener), id="modal-t"+(++modalN);
     const bg=document.createElement("dialog"); bg.className="modal"; bg.setAttribute("aria-labelledby",id);
@@ -1296,8 +1313,8 @@ function linkHtml(l){
   return /^https:\/\//.test(l.uri) ? `<a class="linkbtn" href="${esc(l.uri)}" target="_blank" rel="noopener">${esc(l.label)} ↗</a>`
     : `<button class="linkbtn" data-uri="${esc(l.uri)}">${esc(l.label)} ↗</button>`;
 }
-function wireLinks(root){ root.querySelectorAll("[data-uri]").forEach(b=>b.onclick=()=>once("open",async()=>{ const r=await post("/api/open",{uri:b.dataset.uri}); if(!r.ok) toast(r.msg||"Could not open that page."); })); }
-const fmtDate = t => new Date(t*1000).toLocaleString("en-GB",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"});
+function wireLinks(root){ root.querySelectorAll("[data-uri]").forEach(b=>b.onclick=()=>once("open",async()=>{ const r=await post("/api/open",{uri:b.dataset.uri}); if(!r.ok) toast(r.msg||tt`Could not open that page.`); })); }
+const fmtDate = t => new Date(t*1000).toLocaleString(LOCALE,{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"});
 
 // ---------- sentinel history (stacked bars per day + journal markers)
 let histData=null, histTable=false;
@@ -1312,36 +1329,36 @@ function tip(html, x, y){
   tipEl.style.top=Math.max(8, Math.min(window.innerHeight-h-8, y-h/2))+"px";
 }
 async function loadHistory(){
-  $("hist").innerHTML=`<div class="sub">Reading history…</div>`;
+  $("hist").innerHTML=`<div class="sub">${tt`Reading history…`}</div>`;
   try{ histData=await getJson("/api/health/history?days="+$("hist-days").value, 90000); }catch(e){ histData=null; }
   renderHist();
 }
 $("hist-days").onchange=loadHistory;
-$("hist-table-btn").onclick=()=>{ histTable=!histTable; $("hist-table-btn").textContent=histTable?"Show chart":"Show as table"; renderHist(); };
+$("hist-table-btn").onclick=()=>{ histTable=!histTable; $("hist-table-btn").textContent=histTable?tt`Show chart`:tt`Show as table`; renderHist(); };
 window.addEventListener("resize",()=>{ if(view==="health"&&histData&&!histTable) renderHist(); });
 function renderHist(){
   const el=$("hist"), d=histData;
-  if(!d||!d.dates){ el.innerHTML=d&&d.error?`<div class="alert">Event log not readable: ${esc(d.error)}</div>`:`<div class="sub">History not available.</div>`; return; }
+  if(!d||!d.dates){ el.innerHTML=d&&d.error?`<div class="alert">${tt`Event log not readable: ${esc(d.error)}`}</div>`:`<div class="sub">${tt`History not available.`}</div>`; return; }
   const n=d.dates.length, tot=d.dates.map((_,i)=>SERIES.reduce((s,k)=>s+d.series[k][i],0));
-  const dayLabel=s=>new Date(s+"T12:00").toLocaleDateString("en-GB",{weekday:"short",day:"2-digit",month:"2-digit"});
+  const dayLabel=s=>new Date(s+"T12:00").toLocaleDateString(LOCALE,{weekday:"short",day:"2-digit",month:"2-digit"});
   const markersByDay={};
   (d.markers||[]).forEach(m=>{ const k=new Date(m.ts*1000).toLocaleDateString("sv-SE"); (markersByDay[k]=markersByDay[k]||[]).push(m); });
   const legend=`<div class="legend">${SERIES.map((k,i)=>`<span><i style="background:var(--s${i+1})"></i>${esc(d.labels[k])} <b>${d.series[k].reduce((a,b)=>a+b,0)}</b></span>`).join("")}
-    <span><i style="background:none;border-left:2px dashed var(--mark);width:0;height:12px;border-radius:0"></i>Journal change or note</span></div>`;
+    <span><i style="background:none;border-left:2px dashed var(--mark);width:0;height:12px;border-radius:0"></i>${tt`Journal change or note`}</span></div>`;
   if(histTable){
     const rows=d.dates.map((s,i)=>({s,i})).filter(r=>tot[r.i]||markersByDay[r.s]).reverse();
-    el.innerHTML=legend+(rows.length?`<div class="tbl-wrap"><table><thead><tr><th>Day</th>${SERIES.map(k=>`<th class="num">${esc(d.labels[k])}</th>`).join("")}<th class="num">Total</th><th>Journal</th></tr></thead><tbody>
+    el.innerHTML=legend+(rows.length?`<div class="tbl-wrap"><table><thead><tr><th>${tt`Day`}</th>${SERIES.map(k=>`<th class="num">${esc(d.labels[k])}</th>`).join("")}<th class="num">${tt`Total`}</th><th>${tt`Journal`}</th></tr></thead><tbody>
       ${rows.map(({s,i})=>`<tr><td>${dayLabel(s)}</td>${SERIES.map(k=>`<td class="num">${d.series[k][i]||""}</td>`).join("")}<td class="num"><b>${tot[i]||""}</b></td><td class="sub">${(markersByDay[s]||[]).map(m=>esc(m.title)).join("; ")}</td></tr>`).join("")}
-      </tbody></table></div>`:`<div class="sub">No critical events in this period.</div>`);
+      </tbody></table></div>`:`<div class="sub">${tt`No critical events in this period.`}</div>`);
     return;
   }
   const W=Math.max(320, el.clientWidth), H=230, L=30, R=8, T=14, B=24;
   const max=Math.max(4, ...tot), step=Math.ceil(max/4), top=step*4;
   const band=(W-L-R)/n, bw=Math.max(1.5, Math.min(18, band-2)), y=v=>T+(H-T-B)*(1-v/top);
-  let svg=`<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Critical events per day over the last ${n} days">`;
+  let svg=`<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${tt`Critical events per day over the last ${n} days`}">`;
   for(let v=0; v<=top; v+=step) svg+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)" stroke-width="1"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end" font-size="11" fill="var(--axis)">${v}</text>`;
   const every=Math.ceil(n/8);
-  d.dates.forEach((s,i)=>{ if((i%every===0&&n-1-i>=every)||i===n-1) svg+=`<text x="${L+band*i+band/2}" y="${H-6}" text-anchor="middle" font-size="11" fill="var(--axis)">${new Date(s+"T12:00").toLocaleDateString("en-GB",{day:"2-digit",month:"2-digit"})}</text>`; });
+  d.dates.forEach((s,i)=>{ if((i%every===0&&n-1-i>=every)||i===n-1) svg+=`<text x="${L+band*i+band/2}" y="${H-6}" text-anchor="middle" font-size="11" fill="var(--axis)">${new Date(s+"T12:00").toLocaleDateString(LOCALE,{day:"2-digit",month:"2-digit"})}</text>`; });
   d.dates.forEach((s,i)=>{
     let acc=0; const x=L+band*i+(band-bw)/2;
     const segs=SERIES.map((k,si)=>({v:d.series[k][i],si})).filter(o=>o.v);
@@ -1360,7 +1377,7 @@ function renderHist(){
   svg+=`<rect id="hist-hl" x="0" y="${T}" width="${band}" height="${H-T-B}" fill="var(--text)" opacity="0" pointer-events="none"/>`;
   d.dates.forEach((s,i)=>{ svg+=`<rect class="hit" data-i="${i}" x="${L+band*i}" y="0" width="${band}" height="${H}" fill="transparent"/>`; });
   svg+="</svg>";
-  el.innerHTML=legend+svg+(max===4&&!tot.some(Boolean)?`<div class="sub">No critical events in this period.</div>`:"");
+  el.innerHTML=legend+svg+(max===4&&!tot.some(Boolean)?`<div class="sub">${tt`No critical events in this period.`}</div>`:"");
   const hl=el.querySelector("#hist-hl");
   el.querySelectorAll(".hit").forEach(r=>{
     r.addEventListener("mousemove",e=>{
@@ -1375,7 +1392,7 @@ function renderHist(){
 
 // ---------- optimization
 let auditData=null, auditTimer=null, actIndex=[];
-const ST={ok:[ic("yes"),"OK"],info:[ic("info"),"To review"],warn:[ic("care"),"Recommended"],bad:[ic("warn"),"Problem"]};
+const ST={ok:[ic("yes"),"OK"],info:[ic("info"),tt`To review`],warn:[ic("care"),tt`Recommended`],bad:[ic("warn"),tt`Problem`]};
 async function loadAudit(){
   try{ auditData=await getJson("/api/audit"); renderAudit(); }catch(e){}
   if(view==="audit"){ try{ const j=await getJson("/api/journal"); journalEntries=j.entries||[]; journalError=j.error||""; renderChanged(); }catch(e){} }
@@ -1389,9 +1406,9 @@ function renderAudit(){
   $("tabAuditCnt").hidden=!todo; $("tabAuditCnt").textContent=todo;
   if(view!=="audit") return;
   say();
-  setHtml($("a-counts"), a.running && !a.items.length ? `<span class="sub">Checking (10-20 seconds)…</span>` :
-    ["bad","warn","info","ok"].map(s=>`<span class="st ${s}">${ST[s][0]} ${c[s]||0} ${ST[s][1].toLowerCase()}</span>`).join("")
-    + `<span class="sub">${a.running?"· updating…":a.updated?"· checked at "+new Date(a.updated*1000).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"}):""}</span>`
+  setHtml($("a-counts"), a.running && !a.items.length ? `<span class="sub">${tt`Checking (10-20 seconds)…`}</span>` :
+    [["bad",c.bad===1?tt`1 problem`:tt`${c.bad||0} problems`],["warn",c.warn===1?tt`1 recommended`:tt`${c.warn||0} recommended`],["info",tt`${c.info||0} to review`],["ok",tt`${c.ok||0} ok`]].map(([s,text])=>`<span class="st ${s}">${ST[s][0]} ${esc(text)}</span>`).join("")
+    + `<span class="sub">${a.running?"· "+tt`updating…`:a.updated?"· "+tt`checked at ${new Date(a.updated*1000).toLocaleTimeString(LOCALE,{hour:"2-digit",minute:"2-digit"})}`:""}</span>`
     + (a.error?`<span class="alert" style="margin:0">${esc(a.error)}</span>`:""));
   const showOk=$("a-showok").checked; actIndex=[];
   setHtml($("a-groups"), (a.groups||[]).map(g=>{
@@ -1399,35 +1416,35 @@ function renderAudit(){
     const extra = g==="Startup" ? startupTable(a.startup||[]) : "";
     if(!items.length && !extra) return "";
     const okHidden=a.items.filter(i=>i.group===g&&i.status==="ok").length;
-    return `<section class="panel"><h2>${esc(g)}</h2>${!items.length?`<div class="sub">All OK${okHidden?` (${okHidden} item${okHidden===1?"":"s"})`:""}.</div>`:""}
+    return `<section class="panel"><h2>${esc(translated(g))}</h2>${!items.length?`<div class="sub">${!okHidden?tt`All OK.`:okHidden===1?tt`All OK (1 item).`:tt`All OK (${okHidden} items).`}</div>`:""}
       ${items.map(i=>`<div class="chk-row"><div class="mk">${i.actions.length&&i.status!=="ok"?nut(false):ic(i.status==="ok"?"yes":"note")}</div>
         <div><div class="t">${esc(i.title)} <span class="st ${esc(i.status)}">${(ST[i.status]||ST.info).join("")}</span></div>${i.value?`<div class="v">${esc(i.value)}</div>`:""}<div class="why">${esc(i.why)}</div></div>
-        <div class="acts">${i.actions.map(ac=>{ actIndex.push({...ac,item:i.title}); return `<button class="btn" data-a="${actIndex.length-1}">${esc(ac.label)}${ac.admin?'<span class="adm" title="Requires administrator permission (UAC)">UAC</span>':""}</button>`; }).join("")}
+        <div class="acts">${i.actions.map(ac=>{ actIndex.push({...ac,item:i.title}); return `<button class="btn" data-a="${actIndex.length-1}">${esc(ac.label)}${ac.admin?`<span class="adm" title="${tt`Requires administrator permission (UAC)`}">UAC</span>`:""}</button>`; }).join("")}
           ${i.links.map(linkHtml).join("")}</div></div>`).join("")}${extra}</section>`;
   }).join(""));
   $("a-groups").querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>runActions([actIndex[+b.dataset.a]]));
   $("a-groups").querySelectorAll("[data-su]").forEach(b=>b.onclick=()=>{
     const s=(a.startup||[])[+b.dataset.su];
-    runActions([{uid:s.uid,label:`${s.enabled?"Disable":"Enable"} at startup: ${s.name}`,admin:s.admin,confirm:""}], !s.admin);
+    runActions([{uid:s.uid,label:s.enabled?tt`Disable at startup: ${s.name}`:tt`Enable at startup: ${s.name}`,admin:s.admin,confirm:""}], !s.admin);
   });
   wireLinks($("a-groups"));
 }
 // What was changed from here and can still be undone, taken from the Journal
 function renderChanged(){
   const es=undoable().filter(e=>e.kind==="action"), top=es.slice(0,3);
-  setHtml($("a-changed"), es.length ? `<section class="panel"><h2>Changed from here</h2>${top.map(e=>`<div class="chk-row"><div>${nut(true)}</div>
-    <div><div class="t">${esc(e.title)}</div><div class="why">${fmtDate(e.ts)}</div></div><div class="acts"><button class="btn" data-u="${esc(e.id)}">${ic("back")}Undo</button></div></div>`).join("")}
-    ${es.length>top.length?`<div style="margin-top:8px"><button class="linkbtn" id="a-all">All ${es.length} changes are in the Journal</button></div>`:""}${NUT_KEY}</section>` : journalError ? `<div class="alert">${esc(journalError)}</div>` : "");
+  setHtml($("a-changed"), es.length ? `<section class="panel"><h2>${tt`Changed from here`}</h2>${top.map(e=>`<div class="chk-row"><div>${nut(true)}</div>
+    <div><div class="t">${esc(e.title)}</div><div class="why">${fmtDate(e.ts)}</div></div><div class="acts"><button class="btn" data-u="${esc(e.id)}">${ic("back")}${tt`Undo`}</button></div></div>`).join("")}
+    ${es.length>top.length?`<div style="margin-top:8px"><button class="linkbtn" id="a-all">${tt`All ${es.length} changes are in the Journal`}</button></div>`:""}${NUT_KEY}</section>` : journalError ? `<div class="alert">${esc(journalError)}</div>` : "");
   wireUndo($("a-changed"));
   if($("a-all")) $("a-all").onclick=()=>{ setView("journal"); $("tab-journal").focus(); };
 }
 function wireUndo(root){
   root.querySelectorAll("[data-u]").forEach(b=>b.onclick=()=>once("undo",async()=>{
     const e=(journalEntries||[]).find(x=>x.id===b.dataset.u); if(!e) return;
-    if(!await modal("Undo the change?", `<p>${esc(e.title)}</p><p class="sub">The previous value will be restored. Administrator permission may be required.</p>`, "Undo the change", "Leave as is")) return;
-    toast("Restoring…");
+    if(!await modal(tt`Undo the change?`, `<p>${esc(e.title)}</p><p class="sub">${tt`The previous value will be restored. Administrator permission may be required.`}</p>`, tt`Undo the change`, tt`Leave as is`)) return;
+    toast(tt`Restoring…`);
     const r=await post("/api/journal/undo?id="+encodeURIComponent(e.id));
-    toast(r.msg||(r.ok?"Change undone.":"Undo failed."));
+    toast(r.msg||(r.ok?tt`Change undone.`:tt`Undo failed.`));
     if(r.ok) await turnNut([...root.querySelectorAll("[data-u]")].find(x=>x.dataset.u===e.id)?.closest(".chk-row,.jrow"), false);
     // The section may have changed in the meantime: refresh the one that is open. The server has already restarted the check-up
     if(view==="audit"){ await loadAudit(); later("audit",loadAudit,800); } else await loadJournal();
@@ -1436,29 +1453,29 @@ function wireUndo(root){
 }
 function startupTable(list){
   if(!list.length) return "";
-  return `<details style="margin-top:10px" ${view==="audit"&&document.querySelector("#a-groups details[open]")?"open":""}><summary class="sub" style="cursor:pointer;padding:6px 0">All startup programs (${list.length}) · enable or disable</summary>
-    <div class="tbl-wrap"><table><thead><tr><th></th><th>Program</th><th>Command</th><th>Applies to</th></tr></thead><tbody>
-    ${list.map((s,i)=>`<tr><td><button class="switch ${s.enabled?"on":""}" data-su="${i}" aria-label="${esc(s.name)}: start with Windows" title="${s.enabled?"Enabled: click to disable":"Disabled: click to enable"}" aria-pressed="${!!s.enabled}"></button></td>
-      <td><b>${esc(s.name)}</b>${s.exists===false?' <span class="st warn">file missing</span>':""}${s.signature&&s.signature!=="Valid"&&s.exists?` <span class="st warn">${s.signature==="NotSigned"?"not signed":"invalid signature"}</span>`:""}</td>
-      <td class="sub" style="max-width:420px;word-break:break-all">${esc(s.command)}</td><td style="white-space:nowrap">${s.scope==="HKCU"?"this user":"all users"}${s.admin?'<span class="adm">UAC</span>':""}</td></tr>`).join("")}
+  return `<details style="margin-top:10px" ${view==="audit"&&document.querySelector("#a-groups details[open]")?"open":""}><summary class="sub" style="cursor:pointer;padding:6px 0">${tt`All startup programs (${list.length}) · enable or disable`}</summary>
+    <div class="tbl-wrap"><table><thead><tr><th></th><th>${tt`Program`}</th><th>${tt`Command`}</th><th>${tt`Applies to`}</th></tr></thead><tbody>
+    ${list.map((s,i)=>`<tr><td><button class="switch ${s.enabled?"on":""}" data-su="${i}" aria-label="${esc(s.name)}: ${tt`start with Windows`}" title="${s.enabled?tt`Enabled: click to disable`:tt`Disabled: click to enable`}" aria-pressed="${!!s.enabled}"></button></td>
+      <td><b>${esc(s.name)}</b>${s.exists===false?` <span class="st warn">${tt`file missing`}</span>`:""}${s.signature&&s.signature!=="Valid"&&s.exists?` <span class="st warn">${s.signature==="NotSigned"?tt`not signed`:tt`invalid signature`}</span>`:""}</td>
+      <td class="sub" style="max-width:420px;word-break:break-all">${esc(s.command)}</td><td style="white-space:nowrap">${s.scope==="HKCU"?tt`this user`:tt`all users`}${s.admin?'<span class="adm">UAC</span>':""}</td></tr>`).join("")}
     </tbody></table></div></details>`;
 }
 function runActions(list, skipConfirm=false){ return list.length ? once("actions",()=>applyActions(list, skipConfirm)) : undefined; }
 async function applyActions(list, skipConfirm){
   const admin=list.some(a=>a.admin), notes=list.map(a=>a.confirm).filter(Boolean);
   if(!skipConfirm){
-    const ok=await modal(list.length===1?list[0].label:`Apply ${list.length} changes?`,
+    const ok=await modal(list.length===1?list[0].label:tt`Apply ${list.length} changes?`,
       `${list.length>1?`<ul>${list.map(a=>`<li>${esc(a.label)}${a.item?` <span class="sub">(${esc(a.item)})</span>`:""}</li>`).join("")}</ul>`:""}
        ${notes.map(n=>`<div class="notice" style="margin:8px 0">${esc(n)}</div>`).join("")}
-       <p class="sub">${admin?"Windows will ask for administrator permission (once for all the changes). ":""}The current value is saved in the Journal, so you can undo the change from there.</p>`, "Apply");
+       <p class="sub">${admin?tt`Windows will ask for administrator permission (once for all the changes).`+" ":""}${tt`The current value is saved in the Journal, so you can undo the change from there.`}</p>`, tt`Apply`);
     if(!ok) return;
   }
-  toast(admin?"Waiting for Windows permission…":"Applying…"); bird.pose(MOODS.work); mood="work";
+  toast(admin?tt`Waiting for Windows permission…`:tt`Applying…`); bird.pose(MOODS.work); mood="work";
   const r=await post("/api/actions/run",{uids:list.map(a=>a.uid)});
   const res=r.results||[{ok:false,msg:r.msg}], bad=res.filter(x=>!x.ok), unsaved=res.filter(x=>x.ok&&!x.journal);
-  if(unsaved.length) await modal("Changes not saved in the Journal", unsaved.map(u=>`<div class="alert" style="margin:6px 0">${esc(u.msg)}</div>`).join(""), "OK", null);
-  if(bad.length) await modal("Some changes failed", bad.map(b=>`<div class="alert" style="margin:6px 0">${esc(b.msg||b.id)}</div>`).join(""), "OK", null);
-  else if(!unsaved.length) toast(res.length===1?"Change applied. You can undo it from the Journal.":`${res.length} changes applied. You can undo them from the Journal.`);
+  if(unsaved.length) await modal(tt`Changes not saved in the Journal`, unsaved.map(u=>`<div class="alert" style="margin:6px 0">${esc(u.msg)}</div>`).join(""), "OK", null);
+  if(bad.length) await modal(tt`Some changes failed`, bad.map(b=>`<div class="alert" style="margin:6px 0">${esc(b.msg||b.id)}</div>`).join(""), "OK", null);
+  else if(!unsaved.length) toast(res.length===1?tt`Change applied. You can undo it from the Journal.`:tt`${res.length} changes applied. You can undo them from the Journal.`);
   if(res.some(x=>x.ok)) turnNut(null, true);
   if(auditData) auditData.running=true;
   later("audit",loadAudit,1200);
@@ -1466,10 +1483,10 @@ async function applyActions(list, skipConfirm){
 $("a-apply").onclick=async()=>{
   const a=auditData; if(!a||!a.items) return;
   const all=[]; a.items.filter(i=>i.status!=="ok").forEach(i=>i.actions.forEach(ac=>all.push({...ac,item:i.title,status:i.status})));
-  if(!all.length){ toast("Nothing to apply."); return; }
-  const bg=await modal("Apply recommended changes",
-    `<p class="sub" style="margin-top:0">The changes recommended for this PC are already selected. The others are personal choices: select them only if you need them.</p>
-     ${all.map((ac,i)=>`<label class="opt"><input type="checkbox" data-pick="${i}" ${ac.recommended?"checked":""}><span><b>${esc(ac.label)}</b>${ac.admin?'<span class="adm">UAC</span>':""}<br><span class="sub">${esc(ac.item)}</span>${ac.confirm?`<br><span class="sub"><b>Note:</b> ${esc(ac.confirm)}</span>`:""}</span></label>`).join("")}`, "Apply selected");
+  if(!all.length){ toast(tt`Nothing to apply.`); return; }
+  const bg=await modal(tt`Apply recommended changes`,
+    `<p class="sub" style="margin-top:0">${tt`The changes recommended for this PC are already selected. The others are personal choices: select them only if you need them.`}</p>
+     ${all.map((ac,i)=>`<label class="opt"><input type="checkbox" data-pick="${i}" ${ac.recommended?"checked":""}><span><b>${esc(ac.label)}</b>${ac.admin?'<span class="adm">UAC</span>':""}<br><span class="sub">${esc(ac.item)}</span>${ac.confirm?`<br><span class="sub"><b>${tt`Note:`}</b> ${esc(ac.confirm)}</span>`:""}</span></label>`).join("")}`, tt`Apply selected`);
   if(!bg) return;
   const picked=[...bg.querySelectorAll("[data-pick]")].filter(c=>c.checked).map(c=>all[+c.dataset.pick]);
   runActions(picked, true);
@@ -1487,38 +1504,38 @@ function renderClean(){
   const c=cleanData; if(!c||view!=="clean") return;
   say();
   $("c-total").textContent = c.items.length ? fmtB(c.total) : "…";
-  $("c-status").textContent = c.busy ? "Cleaning…" : c.scanning ? "Calculating sizes (up to a minute)…" : c.updated ? "Calculated at "+new Date(c.updated*1000).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"}) : "";
+  $("c-status").textContent = c.busy ? tt`Cleaning…` : c.scanning ? tt`Calculating sizes (up to a minute)…` : c.updated ? tt`Calculated at ${new Date(c.updated*1000).toLocaleTimeString(LOCALE,{hour:"2-digit",minute:"2-digit"})}` : "";
   const groups=[...new Set(c.items.map(i=>i.group))];
-  setHtml($("c-groups"), groups.map(g=>`<section class="panel"><h2>${esc(g)}</h2>
+  setHtml($("c-groups"), groups.map(g=>`<section class="panel"><h2>${esc(translated(g))}</h2>
     ${c.items.filter(i=>i.group===g).map(i=>`<div class="chk-row" style="grid-template-columns:28px 1fr auto">
       <div>${i.open?"":`<input type="checkbox" data-c="${esc(i.id)}" ${cleanSel.has(i.id)?"checked":""} ${c.busy?"disabled":""} aria-label="${esc(i.title)}">`}</div>
-      <div><div class="t">${esc(i.title)}${i.admin?'<span class="adm" title="Requires administrator permission (UAC)">UAC</span>':""}${i.close.length?` <span class="st warn">close ${esc(i.close.join(", "))} first</span>`:""}${i.recommended&&!i.open?' <span class="st ok">recommended</span>':""}</div>
+      <div><div class="t">${esc(i.title)}${i.admin?`<span class="adm" title="${tt`Requires administrator permission (UAC)`}">UAC</span>`:""}${i.close.length?` <span class="st warn">${tt`close ${esc(i.close.join(", "))} first`}</span>`:""}${i.recommended&&!i.open?` <span class="st ok">${tt`recommended`}</span>`:""}</div>
         ${i.note?`<div class="why">${esc(i.note)}</div>`:""}</div>
-      <div class="acts"><div class="big" style="font-size:17px">${i.size==null?"—":fmtB(i.size)}</div>${i.nototal&&!i.open?'<div class="sub" style="font-size:11.5px">virtual disk size</div>':""}${i.open?`<button class="btn" data-co="${esc(i.id)}">Open folder</button>`:""}</div></div>`).join("")}</section>`).join(""));
+      <div class="acts"><div class="big" style="font-size:17px">${i.size==null?"—":fmtB(i.size)}</div>${i.nototal&&!i.open?`<div class="sub" style="font-size:11.5px">${tt`virtual disk size`}</div>`:""}${i.open?`<button class="btn" data-co="${esc(i.id)}">${tt`Open folder`}</button>`:""}</div></div>`).join("")}</section>`).join(""));
   $("c-groups").querySelectorAll("[data-c]").forEach(cb=>cb.onchange=()=>{ cb.checked?cleanSel.add(cb.dataset.c):cleanSel.delete(cb.dataset.c); updateCleanBtn(); say(); });
-  $("c-groups").querySelectorAll("[data-co]").forEach(b=>b.onclick=()=>once("c-open",async()=>{ const r=await post("/api/cleanup/open?id="+encodeURIComponent(b.dataset.co)); if(!r.ok) toast(r.msg||"The folder could not be opened."); }));
+  $("c-groups").querySelectorAll("[data-co]").forEach(b=>b.onclick=()=>once("c-open",async()=>{ const r=await post("/api/cleanup/open?id="+encodeURIComponent(b.dataset.co)); if(!r.ok) toast(r.msg||tt`The folder could not be opened.`); }));
   updateCleanBtn();
 }
 function updateCleanBtn(){
   const sel=(cleanData?.items||[]).filter(i=>cleanSel.has(i.id));
   const sz=sel.filter(i=>!i.nototal).reduce((s,i)=>s+(i.size||0),0);
   $("c-run").disabled=!sel.length||!!cleanData?.busy;
-  $("c-run").textContent=sel.length?`Clean ${sel.length} item${sel.length===1?"":"s"}${sz?` (${fmtB(sz)})`:""}`:"Clean";
+  $("c-run").textContent=sel.length?(sel.length===1?tt`Clean 1 item`:tt`Clean ${sel.length} items`)+(sz?` (${fmtB(sz)})`:""):tt`Clean`;
 }
 $("c-run").onclick=()=>once("c-run",async()=>{
   const sel=(cleanData?.items||[]).filter(i=>cleanSel.has(i.id)); if(!sel.length) return;
   const admin=sel.some(i=>i.admin), close=[...new Set(sel.flatMap(i=>i.close))];
-  const ok=await modal("Clean the selected items?",
+  const ok=await modal(tt`Clean the selected items?`,
     `<ul>${sel.map(i=>`<li>${esc(i.title)} <span class="sub">${i.size==null?"":fmtB(i.size)}</span></li>`).join("")}</ul>
-     ${sel.some(i=>i.id==="recycle")?`<div class="alert">The Recycle Bin will be emptied: the files in it will be permanently deleted.</div>`:""}
-     ${close.length?`<div class="notice" style="margin:8px 0">Close these first: ${esc(close.join(", "))}.</div>`:""}
-     <p class="sub">${admin?"Windows will ask for administrator permission. ":""}Some operations (DISM, Docker compaction) can take several minutes.</p>`, "Clean");
+     ${sel.some(i=>i.id==="recycle")?`<div class="alert">${tt`The Recycle Bin will be emptied: the files in it will be permanently deleted.`}</div>`:""}
+     ${close.length?`<div class="notice" style="margin:8px 0">${tt`Close these first: ${esc(close.join(", "))}.`}</div>`:""}
+     <p class="sub">${admin?tt`Windows will ask for administrator permission.`+" ":""}${tt`Some operations (DISM, Docker compaction) can take several minutes.`}</p>`, tt`Clean`);
   if(!ok) return;
-  cleanData.busy=true; renderClean(); toast(admin?"Waiting for Windows permission…":"Cleaning…");
+  cleanData.busy=true; renderClean(); toast(admin?tt`Waiting for Windows permission…`:tt`Cleaning…`);
   const r=await post("/api/cleanup/run",{ids:sel.map(i=>i.id)});
   if(r.results) cleanSel.clear();
-  if(r.results) await modal(`Freed ${fmtB(r.freed||0)}`, `<div class="tbl-wrap"><table><tbody>${r.results.map(x=>`<tr><td>${outcome(x.ok)} ${esc(x.title)}</td><td class="num">${x.ok&&!x.freed&&/not measured/.test(x.msg||"")?"—":fmtB(x.freed)}</td><td class="sub">${esc(x.msg||"")}</td></tr>`).join("")}</tbody></table></div>`, "OK", null);
-  else await modal("Cleanup not performed", `<div class="alert">${esc(r.msg||"Error")}</div>`, "OK", null);
+  if(r.results) await modal(tt`Freed ${fmtB(r.freed||0)}`, `<div class="tbl-wrap"><table><tbody>${r.results.map(x=>`<tr><td>${outcome(x.ok)} ${esc(x.title)}</td><td class="num">${x.ok&&!x.freed&&x.sizeless?"—":fmtB(x.freed)}</td><td class="sub">${esc(x.msg||"")}</td></tr>`).join("")}</tbody></table></div>`, "OK", null);
+  else await modal(tt`Cleanup not performed`, `<div class="alert">${esc(r.msg||tt`Error`)}</div>`, "OK", null);
   loadClean();
 });
 
@@ -1531,33 +1548,33 @@ async function loadBig(){
 }
 $("bf-scan").onclick=()=>once("bf-scan",async()=>{
   const r=await post("/api/bigfiles/scan",{min:+$("bf-min").value});
-  if(!r.ok){ toast(r.msg||"Search not started."); return; }
+  if(!r.ok){ toast(r.msg||tt`Search not started.`); return; }
   bfSel.clear(); if(bfData){ bfData.scanning=true; bfData.progress={files:0,dirs:0,dir:"",elapsed:0}; } renderBig(); later("big",loadBig,800);
 });
-$("bf-cancel").onclick=()=>once("bf-cancel",async()=>{ const r=await post("/api/bigfiles/cancel"); toast(r.ok?"Stopping: the results found so far stay visible.":r.msg||"Nothing to stop."); });
+$("bf-cancel").onclick=()=>once("bf-cancel",async()=>{ const r=await post("/api/bigfiles/cancel"); toast(r.ok?tt`Stopping: the results found so far stay visible.`:r.msg||tt`Nothing to stop.`); });
 function bfRow(i, orph){
-  const badges=[i.is_dir?'<span class="st">folder</span>':"", i.admin?'<span class="adm" title="Requires administrator permission (UAC)">UAC</span>':"",
-    i.in_use?'<span class="st warn">in use</span>':"", i.warn?`<span class="st ${i.deletable?"warn":"bad"}">${esc(i.warn)}</span>`:"",
-    orph&&i.deletable&&!i.admin&&!i.bin_ok?'<span class="st info">does not fit in the Recycle Bin</span>':"", orph&&i.admin&&i.deletable?'<span class="st info">permanent deletion</span>':""].filter(Boolean).join(" ");
+  const badges=[i.is_dir?`<span class="st">${tt`folder`}</span>`:"", i.admin?`<span class="adm" title="${tt`Requires administrator permission (UAC)`}">UAC</span>`:"",
+    i.in_use?`<span class="st warn">${tt`in use`}</span>`:"", i.warn?`<span class="st ${i.deletable?"warn":"bad"}">${esc(i.warn)}</span>`:"",
+    orph&&i.deletable&&!i.admin&&!i.bin_ok?`<span class="st info">${tt`does not fit in the Recycle Bin`}</span>`:"", orph&&i.admin&&i.deletable?`<span class="st info">${tt`permanent deletion`}</span>`:""].filter(Boolean).join(" ");
   return `<div class="chk-row" style="grid-template-columns:${orph?"28px ":""}1fr auto">
-    ${orph?`<div>${i.deletable?`<input type="checkbox" data-bf="${esc(i.path)}" ${bfSel.has(i.path)?"checked":""} ${bfData.busy||bfData.scanning||i.in_use?"disabled":""} aria-label="${esc(i.name)}">`:""}</div>`:""}
-    <div><div class="t">${esc(i.name)} ${badges}</div>
-      <div class="sub" style="word-break:break-all">${esc(i.path)}${i.mtime?` · modified ${fmtDate(i.mtime)}`:""}</div>
+    ${orph?`<div>${i.deletable?`<input type="checkbox" data-bf="${esc(i.path)}" ${bfSel.has(i.path)?"checked":""} ${bfData.busy||bfData.scanning||i.in_use?"disabled":""} aria-label="${esc(i.title||i.name)}">`:""}</div>`:""}
+    <div><div class="t">${esc(i.title||i.name)} ${badges}</div>
+      <div class="sub" style="word-break:break-all">${esc(i.path)}${i.mtime?` · ${tt`modified ${fmtDate(i.mtime)}`}`:""}</div>
       ${i.reason||i.note?`<div class="why">${esc(i.reason||"")}${i.reason&&i.note?" ":""}${esc(i.note||"")}</div>`:""}</div>
-    <div class="acts"><div class="big" style="font-size:17px">${fmtB(i.size)}</div><button class="btn" data-bfr="${esc(i.path)}">Show in File Explorer</button></div></div>`;
+    <div class="acts"><div class="big" style="font-size:17px">${fmtB(i.size)}</div><button class="btn" data-bfr="${esc(i.path)}">${tt`Show in File Explorer`}</button></div></div>`;
 }
 function renderBig(force){
   const b=bfData; if(!b||view!=="clean") return;
   const p=b.progress||{};
-  if(b.scanning||b.busy) announce(b.busy?"Deleting large files…":"Searching for large files…");
-  else if(said==="Deleting large files…"||said==="Searching for large files…") announce("Large files: finished.");
+  if(b.scanning||b.busy) announce(b.busy?tt`Deleting large files…`:tt`Searching for large files…`);
+  else if(said===tt`Deleting large files…`||said===tt`Searching for large files…`) announce(tt`Large files: finished.`);
   $("bf-scan").disabled=!!b.scanning||!!b.busy; $("bf-cancel").hidden=!b.scanning;
   $("bf-total").textContent=b.updated?fmtB(b.total):"—";
-  $("bf-status").textContent = b.busy ? "Deleting…"
-    : b.scanning ? `Searching: ${(p.files||0).toLocaleString("en-US")} files checked in ${Math.round(p.elapsed||0)} s${p.dir?" · "+p.dir:""}`
-    : b.error ? `The search stopped because of an error: ${b.error}`
-    : b.updated ? `${b.partial?"Search stopped, partial results":"Search completed"} at ${new Date(b.updated*1000).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})} in ${Math.round(p.elapsed||0)} s: ${(p.files||0).toLocaleString("en-US")} files on ${(b.drives||[]).join(", ")}, threshold ${fmtB(b.threshold)}`
-    : "No search run yet: click “Search”.";
+  $("bf-status").textContent = b.busy ? tt`Deleting…`
+    : b.scanning ? tt`Searching: ${(p.files||0).toLocaleString(LANG==="it"?"it-IT":"en-US")} files checked in ${Math.round(p.elapsed||0)} s`+(p.dir?" · "+p.dir:"")
+    : b.error ? tt`The search stopped because of an error: ${b.error}`
+    : b.updated ? tt`${b.partial?tt`Search stopped, partial results`:tt`Search completed`} at ${new Date(b.updated*1000).toLocaleTimeString(LOCALE,{hour:"2-digit",minute:"2-digit"})} in ${Math.round(p.elapsed||0)} s: ${(p.files||0).toLocaleString(LANG==="it"?"it-IT":"en-US")} files on ${(b.drives||[]).join(", ")}, threshold ${fmtB(b.threshold)}`
+    : tt`No search run yet: click “Search”.`;
   if(!b.updated){ setHtml($("bf-groups"),""); return; }
   // while searching, only the status line changes: the list is redrawn when the results change
   const key=`${b.updated}|${!!b.busy}|${!!b.scanning}|${(b.orphans||[]).length}`;
@@ -1565,15 +1582,15 @@ function renderBig(force){
   bfKey=key;
   const o=b.orphans||[];
   let html=`<section class="panel" ><div class="ctl" style="justify-content:space-between">
-    <div><h2 style="margin:0">Left unused</h2><div class="sub">Files and folders that are most likely no longer needed: choose which ones to delete. Before deleting a file, the monitor checks that no program has it open. Items marked UAC are deleted permanently and do not go to the Recycle Bin.</div></div>
-    <div class="ctl"><button class="btn" id="bf-selall" ${o.some(i=>i.deletable&&!i.in_use)?"":"disabled"}>Select all</button><button class="btn danger" id="bf-del" disabled>Delete</button></div></div>
-    ${o.length?o.map(i=>bfRow(i,true)).join(""):`<div class="sub" style="margin-top:8px">No leftovers above ${fmtB(b.threshold)}: all good.</div>`}</section>`;
+    <div><h2 style="margin:0">${tt`Left unused`}</h2><div class="sub">${tt`Files and folders that are most likely no longer needed: choose which ones to delete. Before deleting a file, the monitor checks that no program has it open. Items marked UAC are deleted permanently and do not go to the Recycle Bin.`}</div></div>
+    <div class="ctl"><button class="btn" id="bf-selall" ${o.some(i=>i.deletable&&!i.in_use)?"":"disabled"}>${tt`Select all`}</button><button class="btn danger" id="bf-del" disabled>${tt`Delete`}</button></div></div>
+    ${o.length?o.map(i=>bfRow(i,true)).join(""):`<div class="sub" style="margin-top:8px">${tt`No leftovers above ${fmtB(b.threshold)}: all good.`}</div>`}</section>`;
   html+=(b.categories||[]).filter(c=>c.count).map(c=>`<section class="panel"><details data-bfc="${esc(c.id)}" ${bfOpen.has(c.id)?"open":""}>
-    <summary style="cursor:pointer"><span style="font-size:15px;font-weight:600">${esc(c.title)}</span> <span class="sub">· ${esc(c.count)} file${c.count===1?"":"s"} · ${fmtB(c.total)}${c.count>c.items.length?` · showing the ${c.items.length} largest`:""}</span></summary>
+    <summary style="cursor:pointer"><span style="font-size:15px;font-weight:600">${esc(c.title)}</span> <span class="sub">· ${c.count===1?tt`1 file`:tt`${esc(c.count)} files`} · ${fmtB(c.total)}${c.count>c.items.length?` · ${tt`showing the ${c.items.length} largest`}`:""}</span></summary>
     <div class="sub" style="margin:6px 0 2px">${esc(c.note)}</div>${c.items.map(i=>bfRow(i,false)).join("")}</details></section>`).join("");
   setHtml($("bf-groups"), html);
   $("bf-groups").querySelectorAll("[data-bf]").forEach(cb=>cb.onchange=()=>{ cb.checked?bfSel.add(cb.dataset.bf):bfSel.delete(cb.dataset.bf); updateBigBtn(); });
-  $("bf-groups").querySelectorAll("[data-bfr]").forEach(bt=>bt.onclick=()=>once("bf-reveal",async()=>{ const r=await post("/api/bigfiles/reveal",{path:bt.dataset.bfr}); if(!r.ok) toast(r.msg||"The file no longer exists: run the search again."); }));
+  $("bf-groups").querySelectorAll("[data-bfr]").forEach(bt=>bt.onclick=()=>once("bf-reveal",async()=>{ const r=await post("/api/bigfiles/reveal",{path:bt.dataset.bfr}); if(!r.ok) toast(r.msg||tt`The file no longer exists: run the search again.`); }));
   $("bf-groups").querySelectorAll("[data-bfc]").forEach(d=>d.ontoggle=()=>{ d.open?bfOpen.add(d.dataset.bfc):bfOpen.delete(d.dataset.bfc); });
   $("bf-selall").onclick=()=>{ bfSel=new Set(o.filter(i=>i.deletable&&!i.in_use).map(i=>i.path)); renderBig(true); };
   $("bf-del").onclick=()=>once("bf-del",deleteBig);
@@ -1583,24 +1600,24 @@ function updateBigBtn(){
   const sel=(bfData?.orphans||[]).filter(i=>bfSel.has(i.path)&&i.deletable), sz=sel.reduce((s,i)=>s+i.size,0);
   const b=$("bf-del"); if(!b) return;
   b.disabled=!sel.length||!!bfData?.busy||!!bfData?.scanning;
-  b.textContent=sel.length?`Delete ${sel.length} item${sel.length===1?"":"s"} (${fmtB(sz)})`:"Delete";
+  b.textContent=sel.length?`${sel.length===1?tt`Delete 1 item`:tt`Delete ${sel.length} items`} (${fmtB(sz)})`:tt`Delete`;
 }
 async function deleteBig(){
   const sel=(bfData?.orphans||[]).filter(i=>bfSel.has(i.path)&&i.deletable); if(!sel.length) return;
   const admin=sel.some(i=>i.admin), nobin=sel.filter(i=>!i.admin&&!i.bin_ok), binOk=sel.some(i=>!i.admin&&i.bin_ok);
-  const bg=await modal("Delete the selected items?",
-    `<ul>${sel.map(i=>`<li>${esc(i.name)} <span class="sub">${fmtB(i.size)}${i.admin?" · UAC, permanent":""}</span><br><span class="sub" style="word-break:break-all">${esc(i.path)}</span></li>`).join("")}</ul>
-     ${binOk?`<label class="opt"><input type="radio" name="bf-mode" value="recycle" checked><span><b>Move to the Recycle Bin</b><br><span class="sub">Can be recovered until you empty the Recycle Bin.</span></span></label>
-     <label class="opt"><input type="radio" name="bf-mode" value="permanent"><span><b>Delete permanently</b><br><span class="sub">Frees the space right away, with no way to recover the files.</span></span></label>`:""}
-     ${nobin.length?`<div class="notice" style="margin:8px 0">They do not fit in the Recycle Bin, so they will be deleted permanently: ${esc(nobin.map(i=>i.name).join(", "))}.</div>`:""}
-     ${admin?`<p class="sub">Windows will ask for administrator permission; protected folders (e.g. the previous Windows installation) can take several minutes.</p>`:""}`, "Delete");
+  const bg=await modal(tt`Delete the selected items?`,
+    `<ul>${sel.map(i=>`<li>${esc(i.title||i.name)} <span class="sub">${fmtB(i.size)}${i.admin?` · ${tt`UAC, permanent`}`:""}</span><br><span class="sub" style="word-break:break-all">${esc(i.path)}</span></li>`).join("")}</ul>
+     ${binOk?`<label class="opt"><input type="radio" name="bf-mode" value="recycle" checked><span><b>${tt`Move to the Recycle Bin`}</b><br><span class="sub">${tt`Can be recovered until you empty the Recycle Bin.`}</span></span></label>
+     <label class="opt"><input type="radio" name="bf-mode" value="permanent"><span><b>${tt`Delete permanently`}</b><br><span class="sub">${tt`Frees the space right away, with no way to recover the files.`}</span></span></label>`:""}
+     ${nobin.length?`<div class="notice" style="margin:8px 0">${tt`They do not fit in the Recycle Bin, so they will be deleted permanently: ${esc(nobin.map(i=>i.title||i.name).join(", "))}.`}</div>`:""}
+     ${admin?`<p class="sub">${tt`Windows will ask for administrator permission; protected folders (e.g. the previous Windows installation) can take several minutes.`}</p>`:""}`, tt`Delete`);
   if(!bg) return;
   const permanent=bg.querySelector("[name=bf-mode]:checked")?.value==="permanent";
-  bfData.busy=true; renderBig(); toast(admin?"Waiting for Windows permission…":"Deleting…");
+  bfData.busy=true; renderBig(); toast(admin?tt`Waiting for Windows permission…`:tt`Deleting…`);
   const r=await post("/api/bigfiles/delete",{paths:sel.map(i=>i.path),permanent});
   if(r.results) bfSel.clear();
-  if(r.results) await modal([r.freed||!r.binned?`Freed ${fmtB(r.freed||0)}`:"",r.binned?`Moved to the Recycle Bin: ${fmtB(r.binned)}`:""].filter(Boolean).join(" · "), `<div class="tbl-wrap"><table><tbody>${r.results.map(x=>`<tr><td>${outcome(x.ok)} ${esc(x.name)}</td><td class="num">${fmtB(x.freed||x.binned)}</td><td class="sub">${esc(x.msg||"")}</td></tr>`).join("")}</tbody></table></div>`, "OK", null);
-  else await modal("Deletion not performed", `<div class="alert">${esc(r.msg||"Error")}</div>`, "OK", null);
+  if(r.results) await modal([r.freed||!r.binned?tt`Freed ${fmtB(r.freed||0)}`:"",r.binned?tt`Moved to the Recycle Bin: ${fmtB(r.binned)}`:""].filter(Boolean).join(" · "), `<div class="tbl-wrap"><table><tbody>${r.results.map(x=>`<tr><td>${outcome(x.ok)} ${esc(x.title||x.name)}</td><td class="num">${fmtB(x.freed||x.binned)}</td><td class="sub">${esc(x.msg||"")}</td></tr>`).join("")}</tbody></table></div>`, "OK", null);
+  else await modal(tt`Deletion not performed`, `<div class="alert">${esc(r.msg||tt`Error`)}</div>`, "OK", null);
   loadBig(); loadClean();
 }
 
@@ -1614,24 +1631,24 @@ async function loadTools(){
 }
 function renderGame(){
   const g=gameData, s=g.settings, st=g.state;
-  setHtml($("g-buttons"), st.active ? `<button class="btn primary" id="g-off">Turn off and reopen apps</button>` : `<button class="btn primary" id="g-on">Turn on game mode</button>`);
-  $("g-state").innerHTML = st.active ? `<div class="notice" style="margin:0">On since ${new Date(st.ts*1000).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})} · RAM freed ${fmtB(st.freed||0)}${st.closed?.length?` · closed: ${esc(st.closed.map(c=>c.name).join(", "))}`:""}${st.docker?" · Docker Desktop":""}${st.wsl?" · WSL":""}</div>`
-    : `<div class="sub">${s.apps.length?`Will close: ${esc(s.apps.join(", "))}`:"No programs selected"}${s.docker?" · Docker Desktop":""}${s.wsl?" · WSL":""}.</div>`;
+  setHtml($("g-buttons"), st.active ? `<button class="btn primary" id="g-off">${tt`Turn off and reopen apps`}</button>` : `<button class="btn primary" id="g-on">${tt`Turn on game mode`}</button>`);
+  $("g-state").innerHTML = st.active ? `<div class="notice" style="margin:0">${tt`On since ${new Date(st.ts*1000).toLocaleTimeString(LOCALE,{hour:"2-digit",minute:"2-digit"})} · RAM freed ${fmtB(st.freed||0)}`}${st.closed?.length?` · ${tt`closed: ${esc(st.closed.map(c=>c.name).join(", "))}`}`:""}${st.docker?" · Docker Desktop":""}${st.wsl?" · WSL":""}</div>`
+    : `<div class="sub">${s.apps.length?tt`Will close: ${esc(s.apps.join(", "))}`:tt`No programs selected`}${s.docker?" · Docker Desktop":""}${s.wsl?" · WSL":""}.</div>`;
   $("g-docker").checked=s.docker; $("g-wsl").checked=s.wsl; $("g-force").checked=s.force;
   const names=new Map(g.candidates.map(c=>[c.name.toLowerCase(),c]));
-  s.apps.forEach(a=>{ if(!names.has(a.toLowerCase())) names.set(a.toLowerCase(),{name:a,mem:0,desc:"not running"}); });
+  s.apps.forEach(a=>{ if(!names.has(a.toLowerCase())) names.set(a.toLowerCase(),{name:a,mem:0,desc:tt`not running`}); });
   const chosen=new Set(s.apps.map(a=>a.toLowerCase()));
-  setHtml($("g-apps"), [...names.values()].length?`<div class="tbl-wrap"><table><tbody>${[...names.values()].map(c=>`<tr><td style="width:30px"><input type="checkbox" data-g="${esc(c.name)}" aria-label="${esc(c.name)}" ${chosen.has(c.name.toLowerCase())?"checked":""}></td><td><b>${esc(c.name)}</b> <span class="sub">${esc(c.desc||"")}</span></td><td class="num">${c.mem?fmtB(c.mem):""}</td></tr>`).join("")}</tbody></table></div>`:`<div class="sub">No heavy programs are open right now.</div>`);
+  setHtml($("g-apps"), [...names.values()].length?`<div class="tbl-wrap"><table><tbody>${[...names.values()].map(c=>`<tr><td style="width:30px"><input type="checkbox" data-g="${esc(c.name)}" aria-label="${esc(c.name)}" ${chosen.has(c.name.toLowerCase())?"checked":""}></td><td><b>${esc(c.name)}</b> <span class="sub">${esc(c.desc||"")}</span></td><td class="num">${c.mem?fmtB(c.mem):""}</td></tr>`).join("")}</tbody></table></div>`:`<div class="sub">${tt`No heavy programs are open right now.`}</div>`);
   $("g-apps").querySelectorAll("[data-g]").forEach(cb=>cb.onchange=saveGame);
   ["g-docker","g-wsl","g-force"].forEach(id=>$(id).onchange=saveGame);
   if($("g-on")) $("g-on").onclick=()=>once("game",async()=>{
     await flushGame();
     const s=gameData.settings; // what was just saved, not what was on screen before
-    const ok=await modal("Turn on game mode?", `<p>These will be closed: <b>${esc([...s.apps, ...(s.docker?["Docker Desktop"]:[]), ...(s.wsl?["WSL"]:[])].join(", ")||"nothing")}</b>.</p><p class="sub">Save your work in these programs first. When you're done, “Turn off” reopens them.</p>`, "Turn on");
-    if(!ok) return; toast("Closing programs…");
+    const ok=await modal(tt`Turn on game mode?`, `<p>${tt`These will be closed: <b>${esc([...s.apps, ...(s.docker?["Docker Desktop"]:[]), ...(s.wsl?["WSL"]:[])].join(", ")||tt`nothing`)}</b>.`}</p><p class="sub">${tt`Save your work in these programs first. When you're done, “Turn off” reopens them.`}</p>`, tt`Turn on`);
+    if(!ok) return; toast(tt`Closing programs…`);
     const r=await post("/api/gamemode/on"); toast(r.msg);
-    const failed=asList(r.report).filter(x=>/will not close|did not |by hand/.test(x));
-    if(failed.length) await modal("Game mode: not everything was closed", `<ul>${failed.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`, "OK", null);
+    const failed=asList(r.failed);
+    if(failed.length) await modal(tt`Game mode: not everything was closed`, `<ul>${failed.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`, "OK", null);
     await loadTools();
     $("g-off")?.focus(); // the button that had the focus has been replaced
   });
@@ -1651,7 +1668,7 @@ function flushGame(){
   return gameSaving=gameSaving.then(async()=>{
     const r=await post("/api/gamemode/settings",body);
     if(r.ok&&r.settings) gameData.settings=r.settings;
-    else { toast(r.msg||"Settings not saved."); $("g-apps")._html=null; }
+    else { toast(r.msg||tt`Settings not saved.`); $("g-apps")._html=null; }
     renderGame();
   });
 }
@@ -1660,26 +1677,26 @@ function renderBench(){
   const b=benchData, st=b.status, res=b.results||[];
   const running=st&&st.state==="running";
   $("b-run").disabled=running;
-  setHtml($("b-status"), running ? `<div class="prog"><i style="width:${({CPU:15,memory:45,disk:65,network:90})[st.step]||10}%"></i></div><span class="sub">Running: ${esc(st.step)}… don't use the PC for a few seconds.</span>`
+  setHtml($("b-status"), running ? `<div class="prog"><i style="width:${({CPU:15,memory:45,disk:65,network:90})[st.step]||10}%"></i></div><span class="sub">${tt`Running: ${esc(translated(st.step))}… don't use the PC for a few seconds.`}</span>`
     : st&&st.state==="error" ? `<div class="alert">${esc(st.msg)}</div>` : "");
   if(running&&view==="tools") later("bench", loadBench, 1500);
-  if(!res.length){ setHtml($("b-compare"),`<div class="sub">No saved benchmarks.</div>`); return; }
+  if(!res.length){ setHtml($("b-compare"),`<div class="sub">${tt`No saved benchmarks.`}</div>`); return; }
   if(!res.some(r=>r.id===benchB)) benchB=res[0].id;
   if(!res.some(r=>r.id===benchA)||benchA===benchB) benchA=(res.find(r=>r.id!==benchB)||{}).id;
   const A=res.find(r=>r.id===benchA), B=res.find(r=>r.id===benchB);
   const get=(r,k)=>{ if(!r) return null; const [g,f]=k.split("."); return r[g]?.[f]??null; };
   const opt=sel=>res.map(r=>`<option value="${esc(r.id)}" ${r.id===sel?"selected":""}>${esc(r.label)} · ${fmtDate(r.ts)}</option>`).join("");
-  setHtml($("b-compare"), `<div class="ctl" style="margin-bottom:8px">${A?`<label>Before <select id="b-a">${opt(benchA)}</select></label>`:""}<label>${A?"After":"Result"} <select id="b-b">${opt(benchB)}</select></label></div>
-    <div class="tbl-wrap"><table><thead><tr><th>Metric</th>${A?`<th class="num">Before</th>`:""}<th class="num">${A?"After":"Value"}</th>${A?`<th class="num">Difference</th>`:""}</tr></thead><tbody>
+  setHtml($("b-compare"), `<div class="ctl" style="margin-bottom:8px">${A?`<label>${tt`Before`} <select id="b-a">${opt(benchA)}</select></label>`:""}<label>${A?tt`After`:tt`Result`} <select id="b-b">${opt(benchB)}</select></label></div>
+    <div class="tbl-wrap"><table><thead><tr><th>${tt`Metric`}</th>${A?`<th class="num">${tt`Before`}</th>`:""}<th class="num">${A?tt`After`:tt`Value`}</th>${A?`<th class="num">${tt`Difference`}</th>`:""}</tr></thead><tbody>
     ${b.metrics.map(m=>{ const a=get(A,m.key), v=get(B,m.key);
-      let dl=""; if(A&&a&&v!=null){ const p=(v-a)/a*100, better=m.higher?p>0:p<0; dl=Math.abs(p)<5?`<span class="sub">${p>0?"+":""}${p.toFixed(1)}% (within normal range)</span>`:`<span class="${better?"delta-up":"delta-down"}">${better?"better":"worse"} ${p>0?"+":""}${p.toFixed(1)}%</span>`; }
-      return `<tr><td>${esc(m.label)}</td>${A?`<td class="num">${esc(a??"—")} <span class="sub">${a!=null?esc(m.unit):""}</span></td>`:""}<td class="num">${esc(v??"—")} <span class="sub">${v!=null?esc(m.unit):""}</span></td>${A?`<td class="num">${dl}</td>`:""}</tr>`; }).join("")}
+      let dl=""; if(A&&a&&v!=null){ const p=(v-a)/a*100, better=m.higher?p>0:p<0; dl=Math.abs(p)<5?`<span class="sub">${p>0?"+":""}${decimals(p,1)}% (${tt`within normal range`})</span>`:`<span class="${better?"delta-up":"delta-down"}">${better?tt`better`:tt`worse`} ${p>0?"+":""}${decimals(p,1)}%</span>`; }
+      return `<tr><td>${esc(m.label)}</td>${A?`<td class="num">${esc(a!=null?plain(a):"—")} <span class="sub">${a!=null?esc(m.unit):""}</span></td>`:""}<td class="num">${esc(v!=null?plain(v):"—")} <span class="sub">${v!=null?esc(m.unit):""}</span></td>${A?`<td class="num">${dl}</td>`:""}</tr>`; }).join("")}
     </tbody></table></div>
-    ${[A,B].filter(r=>r&&r.load_cpu>20).map(r=>`<div class="notice" style="margin:8px 0 0">“${esc(r.label)}”: the CPU was already ${Math.round(r.load_cpu)}% busy when the run started, so these results are less reliable.</div>`).join("")}
-    <div class="ctl" style="margin-top:8px"><button class="linkbtn" id="b-del">Delete the result “${esc(B.label)}”</button></div>`);
+    ${[A,B].filter(r=>r&&r.load_cpu>20).map(r=>`<div class="notice" style="margin:8px 0 0">${tt`“${esc(r.label)}”: the CPU was already ${Math.round(r.load_cpu)}% busy when the run started, so these results are less reliable.`}</div>`).join("")}
+    <div class="ctl" style="margin-top:8px"><button class="linkbtn" id="b-del">${tt`Delete the result “${esc(B.label)}”`}</button></div>`);
   if($("b-a")) $("b-a").onchange=e=>{ benchA=e.target.value; renderBench(); };
   $("b-b").onchange=e=>{ benchB=e.target.value; renderBench(); };
-  $("b-del").onclick=()=>once("b-del",async()=>{ const r=await post("/api/bench/delete?id="+encodeURIComponent(benchB)); if(r.ok) benchB=null; else toast(r.msg||"Not deleted."); await loadBench(); });
+  $("b-del").onclick=()=>once("b-del",async()=>{ const r=await post("/api/bench/delete?id="+encodeURIComponent(benchB)); if(r.ok) benchB=null; else toast(r.msg||tt`Not deleted.`); await loadBench(); });
 }
 async function loadBench(){
   try{ benchData=await getJson("/api/bench"); renderBench(); }
@@ -1693,12 +1710,12 @@ $("b-run").onclick=()=>once("b-run",async()=>{
 function renderSettings(){
   const s=setData;
   $("s-auto").classList.toggle("on",!!s.autostart); $("s-auto").setAttribute("aria-pressed",!!s.autostart);
-  $("s-info").textContent = (s.tray?"The notification area icon is on. ":"The monitor is currently running without an icon: to get one, use “Start Monitor.bat” or automatic startup. ")+(s.autostart?"Startup command: "+s.command:"");
+  $("s-info").textContent = (s.tray?tt`The notification area icon is on.`:tt`The monitor is currently running without an icon: to get one, use “Start Monitor.bat” or automatic startup.`)+(s.autostart?" "+tt`Startup command: ${s.command}`:"");
 }
-$("s-auto").onclick=()=>once("s-auto",async()=>{ if(!setData) return; const r=await post("/api/settings/autostart",{enable:!setData.autostart}); if(typeof r.autostart==="boolean") setData.autostart=r.autostart; renderSettings(); toast(r.msg?r.msg:r.autostart?"The monitor will start when you sign in to Windows.":"Automatic startup turned off."); });
+$("s-auto").onclick=()=>once("s-auto",async()=>{ if(!setData) return; const r=await post("/api/settings/autostart",{enable:!setData.autostart}); if(typeof r.autostart==="boolean") setData.autostart=r.autostart; renderSettings(); toast(r.msg?r.msg:r.autostart?tt`The monitor will start when you sign in to Windows.`:tt`Automatic startup turned off.`); });
 
 // ---------- journal
-const KIND={action:"Change",cleanup:"Cleanup",gamemode:"Game mode",bench:"Benchmark",settings:"Setting",note:"Note"};
+const KIND={action:tt`Change`,cleanup:tt`Cleanup`,gamemode:tt`Game mode`,bench:tt`Benchmark`,settings:tt`Setting`,note:tt`Note`};
 async function loadJournal(){
   let d; try{ d=await getJson("/api/journal"); }catch(e){ return; }
   const es=journalEntries=d.entries||[]; journalError=d.error||""; say();
@@ -1706,20 +1723,19 @@ async function loadJournal(){
   setHtml($("j-list"), warn + (d.error ? "" : es.length ? (es.some(e=>e.undo)?NUT_KEY:"") + es.map(e=>`<div class="jrow ${e.undone?"undone":""}">
     <div class="mk">${e.undo?nut(!e.undone):ic(e.kind==="note"?"note":e.ok?"yes":"x")}</div>
     <div><div class="t">${esc(e.title)}</div><div class="sub">${fmtDate(e.ts)} · ${esc(KIND[e.kind]||e.kind)}</div>${e.detail&&e.detail!==e.message?`<div class="why">${esc(e.detail)}</div>`:""}
-      ${!e.ok?`<div class="why" style="color:var(--bad)">Failed: ${esc(e.message)}</div>`:e.message&&e.message!==e.detail?`<div class="why">${esc(e.message)}</div>`:""}
-      ${e.undone?`<div class="why">Undone on ${fmtDate(e.undone)}</div>`:""}</div>
-    <div class="acts">${e.undo&&!e.undone?`<button class="btn" data-u="${esc(e.id)}">${ic("back")}Undo</button>`:""}${e.kind==="note"?`<button class="linkbtn" data-d="${esc(e.id)}">Delete</button>`:""}</div></div>`).join("")
-    : `<div class="sub">The journal is empty: changes made from the Optimization, Cleanup and Tools tabs will appear here.</div>`));
+      ${!e.ok?`<div class="why" style="color:var(--bad)">${tt`Failed: ${esc(e.message)}`}</div>`:e.message&&e.message!==e.detail?`<div class="why">${esc(e.message)}</div>`:""}
+      ${e.undone?`<div class="why">${tt`Undone on ${fmtDate(e.undone)}`}</div>`:""}</div>
+    <div class="acts">${e.undo&&!e.undone?`<button class="btn" data-u="${esc(e.id)}">${ic("back")}${tt`Undo`}</button>`:""}${e.kind==="note"?`<button class="linkbtn" data-d="${esc(e.id)}">${tt`Delete`}</button>`:""}</div></div>`).join("")
+    : `<div class="sub">${tt`The journal is empty: changes made from the Optimization, Cleanup and Tools tabs will appear here.`}</div>`));
   wireUndo($("j-list"));
-  $("j-list").querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>once("j-del",async()=>{ const r=await post("/api/journal/delete?id="+encodeURIComponent(b.dataset.d)); if(!r.ok) toast(r.msg||"Note not deleted."); await loadJournal(); }));
+  $("j-list").querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>once("j-del",async()=>{ const r=await post("/api/journal/delete?id="+encodeURIComponent(b.dataset.d)); if(!r.ok) toast(r.msg||tt`Note not deleted.`); await loadJournal(); }));
 }
-$("j-add").onclick=()=>once("j-add",async()=>{ const t=$("j-note").value.trim(); if(!t) return; const r=await post("/api/journal/note",{text:t}); if(r.ok) $("j-note").value=""; toast(r.ok?"Note added.":(r.msg||"Note not saved.")); await loadJournal(); });
+$("j-add").onclick=()=>once("j-add",async()=>{ const t=$("j-note").value.trim(); if(!t) return; const r=await post("/api/journal/note",{text:t}); if(r.ok) $("j-note").value=""; toast(r.ok?tt`Note added.`:(r.msg||tt`Note not saved.`)); await loadJournal(); });
 $("j-note").addEventListener("keydown",e=>{ if(e.key==="Enter") $("j-add").click(); });
 
 // ---------- headline, find, theme
 const nut=on=>`<svg class="nut${on?" on":""}" viewBox="-20 -20 40 40" aria-hidden="true"><circle r="18.4"/><path class="p" d="M9.4,-9.4L13,-13"/><g><path class="h" d="M13,0L6.5,11.26L-6.5,11.26L-13,0L-6.5,-11.26L6.5,-11.26Z"/><circle class="s" r="6.4"/><path class="q" d="M4.5,-4.5L8.9,-8.9"/></g></svg>`;
-const NUT_KEY=`<div class="key"><span>${nut(false)}Paint line whole: as it was found</span><span>${nut(true)}Paint line broken: changed, can be undone</span></div>`;
-const plural=(n,one,many=one+"s")=>`${n} ${n===1?one:many}`;
+const NUT_KEY=`<div class="key"><span>${nut(false)}${tt`Paint line whole: as it was found`}</span><span>${nut(true)}${tt`Paint line broken: changed, can be undone`}</span></div>`;
 const MOODS={calm:{lift:1.2,nod:0,eye:1},look:{lift:2.2,nod:3,eye:1},work:{lift:1.8,nod:9,eye:1},warn:{lift:3,nod:-5,eye:1.12}};
 const TRAY=Object.fromEntries([["calm",'M17.4,11C13.4,4.6 8.5,2.4 2.6,1.6C5.2,4.2 6.4,6 7.2,8C4.8,7.2 2.8,7.2 .6,7.8C4.4,9.6 7.2,12 9.4,16Z'],["warn",'M8.2,13.5C6,9 5.6,5 6,1C8.2,3.4 9.4,5.4 10.4,7.6C10.8,4.6 11.8,2.4 13.6,.4C14.8,3.2 15.2,5.4 15,7.8C16.2,5.8 17.6,4.4 19.6,3.4C19.8,7 19,10 18,13Z']].map(([k,crest])=>[k,"data:image/svg+xml,"+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><clipPath id="t"><rect width="32" height="32" rx="7"/></clipPath><g clip-path="url(#t)"><rect width="32" height="32" fill="#5B2F25"/><path fill="#D5DBE1" d="M6.4,20C5.6,25 4.4,28.4 2,32H19.6L19,26Z"/><path fill="#FFDC55" d="${crest}"/><path fill="#DDE4EA" d="M20,20.4H26.2C26.6,17.6 28.6,16.2 31.6,16.6L28.4,20.6V23.6L31.6,27.6C28.6,28 26.6,26.6 26.2,24H20Z"/><path fill="#17191C" d="M19.6,12.4C25.4,12.8 28,18 25.6,25.4C24.4,22.8 22.8,22 20.4,22Z"/><circle cx="13.6" cy="19" r="9" fill="#FCFBF7"/><circle cx="11.8" cy="22" r="3.4" fill="#F2641C"/><circle cx="17.4" cy="16.6" r="2.2" fill="#12181F"/></g></svg>`)]));
 const bird=Bird.live($("bird"),MOODS.calm);
@@ -1735,43 +1751,43 @@ function say(){
   const sys=data.system, critical=sys.health?.ok?sys.health.since_boot:0, odd=data.processes.filter(p=>p.warning), names=new Set(odd.map(p=>p.name.toLowerCase())).size;
   let t="", p="", act=null, m="calm";
   if(view==="proc"){
-    if(!sys.mem_total){ t="Reading the processes…"; }
+    if(!sys.mem_total){ t=tt`Reading the processes…`; }
     else if(odd.length){
-      m="warn"; t=names===1?"One program needs a look":`${names} programs need a look`;
-      p=`<b>${esc(odd[0].name)}</b>: ${esc(odd[0].warning)}`; act=["Show it",()=>openPid(odd[0].pid)];
+      m="warn"; t=names===1?tt`One program needs a look`:tt`${names} programs need a look`;
+      p=`<b>${esc(odd[0].name)}</b>: ${esc(odd[0].warning)}`; act=[tt`Show it`,()=>openPid(odd[0].pid)];
     }else{
       const top=groups(data.processes).sort((a,b)=>b.mem-a.mem)[0];
-      t="No suspicious programs"; p=`${plural(data.processes.length,"process","processes")} running.${top?` <b>${esc(top.name)}</b> is using the most memory.`:""}`;
+      t=tt`No suspicious programs`; p=tt`${data.processes.length} processes running.`+(top?" "+tt`<b>${esc(top.name)}</b> is using the most memory.`:"");
     }
   }else if(view==="health"){
     const cats=Object.values(health?.sentinel?.cats||{}), week=cats.reduce((s,c)=>s+(c.week||0),0), s=health?.sentinel;
-    if(!s){ t="Reading the event log…"; }
-    else if(!s.ok){ t=s.error?"The event log cannot be read":"Reading the event log…"; p="Without it, crashes and hardware errors cannot be counted."; m="look"; }
+    if(!s){ t=tt`Reading the event log…`; }
+    else if(!s.ok){ t=s.error?tt`The event log cannot be read`:tt`Reading the event log…`; p=tt`Without it, crashes and hardware errors cannot be counted.`; m="look"; }
     else{
       const boot=cats.reduce((n,c)=>n+(c.boot||0),0); m=boot?"warn":week?"look":"calm";
-      t=boot?`${plural(boot,"critical event")} since startup`:week?"No critical events since startup":"No critical events this week";
-      p=boot||week?`${plural(week,"event")} in the last 7 days. The analysis below looks for the cause and suggests what to do.`:"No crashes, blue screens or hardware errors in the last 7 days.";
+      t=boot?(boot===1?tt`1 critical event since startup`:tt`${boot} critical events since startup`):week?tt`No critical events since startup`:tt`No critical events this week`;
+      p=boot||week?(week===1?tt`1 event in the last 7 days.`:tt`${week} events in the last 7 days.`)+" "+tt`The analysis below looks for the cause and suggests what to do.`:tt`No crashes, blue screens or hardware errors in the last 7 days.`;
     }
   }else if(view==="audit"){
     const a=auditData, c=a?.counts||{}, todo=(c.warn||0)+(c.bad||0), direct=(a?.items||[]).some(i=>i.status!=="ok"&&i.actions.some(x=>x.recommended));
-    if(!a||(a.running&&!a.items.length)){ t="Checking this PC…"; p="It takes 10-20 seconds."; m="look"; }
-    else if(a.error&&!a.items.length){ t="The check-up failed"; p=esc(a.error); m="look"; }
+    if(!a||(a.running&&!a.items.length)){ t=tt`Checking this PC…`; p=tt`It takes 10-20 seconds.`; m="look"; }
+    else if(a.error&&!a.items.length){ t=tt`The check-up failed`; p=esc(a.error); m="look"; }
     else{
-      t=todo?`${plural(todo,"thing")} worth changing`:"Nothing to fix"; m=todo?"work":"calm";
-      p=todo?"The paint line on each nut marks how the setting was found. You can always turn it back.":"The items to review are personal choices: change them only if you need to.";
-      if(direct) act=["Review and apply",()=>$("a-apply").click()];
+      t=todo?(todo===1?tt`1 thing worth changing`:tt`${todo} things worth changing`):tt`Nothing to fix`; m=todo?"work":"calm";
+      p=todo?tt`The paint line on each nut marks how the setting was found. You can always turn it back.`:tt`The items to review are personal choices: change them only if you need to.`;
+      if(direct) act=[tt`Review and apply`,()=>$("a-apply").click()];
     }
   }else if(view==="clean"){
     const c=cleanData, bin=cleanSel.has("recycle");
-    t=c?.busy?"Cleaning…":c?.items?.length?(c.total?`${fmtB(c.total)} can be freed`:"Nothing to clean"):"Measuring the caches…";
-    p=bin?"The Recycle Bin is selected: emptying it is permanent.":"Caches and temporary files are made again when needed; crash dumps and what is in the Recycle Bin are not. Your documents are not touched.";
+    t=c?.busy?tt`Cleaning…`:c?.items?.length?(c.total?tt`${fmtB(c.total)} can be freed`:tt`Nothing to clean`):tt`Measuring the caches…`;
+    p=bin?tt`The Recycle Bin is selected: emptying it is permanent.`:tt`Caches and temporary files are made again when needed; crash dumps and what is in the Recycle Bin are not. Your documents are not touched.`;
     m=c?.busy||c?.scanning?"work":"calm";
   }else if(view==="tools"){
-    t="Tests and switches"; p="Nothing here runs until you press a button.";
+    t=tt`Tests and switches`; p=tt`Nothing here runs until you press a button.`;
   }else{
     const n=undoable().length;
-    t=journalError?"The journal cannot be read":!journalEntries?"Reading the journal…":n?`${plural(n,"change")} can still be undone`:"Nothing left to undo";
-    p=journalError?esc(journalError):"Each change keeps the value it replaced, even when there was none."; if(journalError) m="look";
+    t=journalError?tt`The journal cannot be read`:!journalEntries?tt`Reading the journal…`:n?(n===1?tt`1 change can still be undone`:tt`${n} changes can still be undone`):tt`Nothing left to undo`;
+    p=journalError?esc(journalError):tt`Each change keeps the value it replaced, even when there was none.`; if(journalError) m="look";
   }
   const key=JSON.stringify([t,p,act&&act[0]]);
   if(key!==headline){
@@ -1794,15 +1810,25 @@ function setTheme(light){
 try{ setTheme(localStorage.getItem("monitor.theme")==="light"); }catch(e){}
 $("theme").onclick=()=>{ const light=document.documentElement.dataset.theme!=="light"; setTheme(light); try{ localStorage.setItem("monitor.theme",light?"light":"dark"); }catch(e){} };
 
+async function setLanguage(code){
+  // The page is loaded again: the outcome of what is in progress would be lost
+  if([...busy].some(k=>k!=="lang")){ $("lang").value=LANG; return toast(tt`An operation is in progress: change the language when it has finished.`); }
+  const r=await post("/api/settings/language",{language:code});
+  if(r.ok&&/^\/open\/[\w-]+$/.test(r.url)) location.replace(r.url); else { $("lang").value=LANG; toast(r.msg); }
+}
+$("lang").value=LANG;
+$("lang").onchange=()=>once("lang",()=>setLanguage($("lang").value));
+
 let hits=[], hit=0;
 function search(){
   const q=$("pq").value.trim().toLowerCase().split(/\s+/);
-  const all=[...VIEWS.map(v=>[$("tab-"+v).firstChild.textContent.trim(),"Section",()=>{ setView(v); $("tab-"+v).focus(); }]),
-    ["Network and DNS test","Action",openNetwork], ["Switch between dark and light","Action",()=>$("theme").click()],
-    ...groups(data.processes).sort((a,b)=>b.mem-a.mem).map(g=>[g.name,describe(g)||g.category,()=>g.items.length===1?openPid(g.items[0].pid):openGroup(g.name.toLowerCase())])];
+  const all=[...VIEWS.map(v=>[$("tab-"+v).firstChild.textContent.trim(),tt`Section`,()=>{ setView(v); $("tab-"+v).focus(); }]),
+    [tt`Network and DNS test`,tt`Action`,openNetwork], [tt`Switch between dark and light`,tt`Action`,()=>$("theme").click()],
+    ...[...$("lang").options].filter(o=>o.value!==LANG).map(o=>[`${tt`Language`}: ${o.text}`,tt`Action`,()=>once("lang",()=>setLanguage(o.value))]),
+    ...groups(data.processes).sort((a,b)=>b.mem-a.mem).map(g=>[g.name,describe(g)||translated(g.category),()=>g.items.length===1?openPid(g.items[0].pid):openGroup(g.name.toLowerCase())])];
   hits=all.filter(h=>q.every(w=>(h[0]+" "+h[1]).toLowerCase().includes(w))).slice(0,12); hit=0;
-  $("pl").innerHTML=hits.length?hits.map((h,i)=>`<li role="option" id="o${i}"><span>${esc(h[0])}</span><span class="sub">${esc(h[1].length>48?h[1].slice(0,47)+"…":h[1])}</span></li>`).join(""):`<li role="option" aria-disabled="true">Nothing found.</li>`;
-  $("pn").textContent=hits.length?"":"Nothing found.";
+  $("pl").innerHTML=hits.length?hits.map((h,i)=>`<li role="option" id="o${i}"><span>${esc(h[0])}</span><span class="sub">${esc(h[1].length>48?h[1].slice(0,47)+"…":h[1])}</span></li>`).join(""):`<li role="option" aria-disabled="true">${tt`Nothing found.`}</li>`;
+  $("pn").textContent=hits.length?"":tt`Nothing found.`;
   markHit();
 }
 function markHit(){
@@ -1835,7 +1861,7 @@ async function tick(){
     try{
       const d = await getJson("/api/processes", 10000);
       fails=0;
-      if(d.error){ $("staleNote").textContent=`The monitor could not read the processes: the list may be out of date. ${d.error}`; $("staleNote").hidden=false; }
+      if(d.error){ $("staleNote").textContent=tt`The monitor could not read the processes: the list may be out of date. ${d.error}`; $("staleNote").hidden=false; }
       if(d.system && d.system.mem_total){
         data = d;
         renderStats(); render();

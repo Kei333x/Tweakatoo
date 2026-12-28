@@ -65,3 +65,11 @@ def test_exit_happens_even_if_the_icon_cannot_be_removed(monkeypatch):
     t.icon = icon
     t._exit(pause=lambda _s: None)
     assert events == ["exit"]
+
+
+def test_menu_and_status_follow_the_language(monkeypatch):
+    sentinel = type("S", (), {"summary": lambda self: {"ok": True, "error": "", "since_boot": 2}})()
+    t = tray.Tray(None, sentinel, None)
+    t.refresh()  # no icon yet: nothing to draw
+    monkeypatch.setattr(tray.language, "_current", "it")
+    assert t._status_text() == "Salute: 2 eventi critici dall'avvio"

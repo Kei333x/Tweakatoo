@@ -398,7 +398,7 @@ class BigFiles:
                     continue
                 if os.path.isdir(path) and not (st.st_file_attributes & FILE_ATTRIBUTE_REPARSE_POINT):
                     mtime = st.st_mtime
-                    leftovers[path.lower()] = {"path": path, "name": title, "size": 0, "mtime": mtime, "is_dir": True, "reason": note, "note": "", "seen": now,
+                    leftovers[path.lower()] = {"path": path, "name": title, "title": title, "size": 0, "mtime": mtime, "is_dir": True, "reason": note, "note": "", "seen": now,
                                                "deletable": deletable, "admin": True, "in_use": None, "bin_ok": False, "warn": warn, "cat": "", "cleanup": ""}
         counter = 0
         files = dirs = 0
@@ -590,7 +590,7 @@ class BigFiles:
                 space = f"{binned / 2**20:.0f} MB, freed when the Recycle Bin is emptied" if in_bin else f"Freed {freed / 2**20:.0f} MB"
                 journal.add("cleanup", f"Cleanup: {o['name']}", f"{space} · {msg} · {o['path']}",
                             before=o["size"], after=after, ok=ok, message=msg)
-                out.append({"path": o["path"], "name": o["name"], "ok": ok, "msg": msg, "freed": freed, "binned": binned})
+                out.append({"path": o["path"], "name": o["name"], "title": o.get("title", ""), "ok": ok, "msg": msg, "freed": freed, "binned": binned})
             with self.lock:
                 gone = {o["path"].lower() for o in chosen if not os.path.lexists(o["path"])}
                 self.orphans = [o for o in self.orphans if o["path"].lower() not in gone]

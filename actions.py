@@ -14,6 +14,7 @@ import re
 import threading
 
 import journal
+import language
 import runner
 from winsafe import as_user, open_as_user, system_exe
 
@@ -32,10 +33,12 @@ function SetHex($k, $n, $hex) {
   if (-not $hex) { RegDel $k $n }
   else { $b = [byte[]]@(for ($j = 0; $j -lt $hex.Length; $j += 2) { [Convert]::ToByte($hex.Substring($j, 2), 16) }); RegSet $k $n 'Binary' $b }
 }
-function Confirm-Risk($what) {
+function Say($text) { $t = $In.texts.PSObject.Properties[$text]; if ($t) { $t.Value } else { $text } }
+function Confirm-Risk($what, $detail = '') {
   # Shown by the elevated script itself: the Journal is a file, its title could hide what the undo really does
   Add-Type -AssemblyName System.Windows.Forms
-  $text = "Tweakatoo is about to $what. This lowers the protection of this PC.`n`nContinue only if you asked for exactly this."
+  $text = (Say 'Tweakatoo is about to {0}. This lowers the protection of this PC.') -f ((Say $what) + $detail)
+  $text += "`n`n" + (Say 'Continue only if you asked for exactly this.')
   if ([Windows.Forms.MessageBox]::Show($text, 'Tweakatoo', 'YesNo', 'Warning', 'Button2', 'DefaultDesktopOnly') -ne 'Yes') { throw 'Cancelled: nothing was changed.' }
 }
 function RegGet($p, $n, [string[]]$types = @('DWord', 'QWord', 'String', 'ExpandString')) {
@@ -60,6 +63,13 @@ function Each($items, $do) {
   if ($bad.Count) { throw ($bad -join '; ') }
 }
 """
+
+# What Confirm-Risk says, in the language of the interface
+_RISK_TEXTS = [
+    "Tweakatoo is about to {0}. This lowers the protection of this PC.", "Continue only if you asked for exactly this.",
+    "turn off UAC, the Windows permission prompt", "allow Remote Desktop connections", "turn off the Windows firewall",
+    "turn off the real-time protection of Microsoft Defender", "turn on SMB1, an old and insecure file sharing protocol",
+]
 
 # PowerShell code of each action: receives $P (parameters), calls Save before the first change, sets $r.changed after it
 # (only needed where a later step can fail) and fills in $r (after, msg)
@@ -163,7 +173,7 @@ $off = @(Get-NetFirewallProfile -Profile @($P.profiles) | Where-Object { "$($_.E
 if ($off.Count) { Save $off; $r.changed = $true; Set-NetFirewallProfile -Profile $off -Enabled True } else { $r.msg = 'It was already like this: nothing was changed.' }
 """,
     "fw.restore": r"""
-Confirm-Risk "turn off the Windows firewall ($($P.profiles -join ', '))"
+Confirm-Risk 'turn off the Windows firewall' " ($($P.profiles -join ', '))"
 Set-NetFirewallProfile -Profile @($P.profiles) -Enabled False
 """,
     "defender.rt": r"""
@@ -469,7 +479,7 @@ def _run_ps_batch(batch):
         body.append(f"& {{ param($P) $r = [ordered]@{{ ok = $false; msg = '' }}; $Results['a{i}'] = $r; try {{ {PS[aid]}; $r.ok = $true }} catch {{ $r.msg = \"$_\" }}; $r.done = $true; Save-Results }} $In.items[{i}] | Out-Null")
     error = "no result"
     try:
-        res = runner.run("\n".join(body), {"items": [p for _, p in batch]}, admin=admin, timeout=1800)
+        res = runner.run("\n".join(body), {"items": [p for _, p in batch], "texts": {t: language.tr(t) for t in _RISK_TEXTS}}, admin=admin, timeout=1800)
     except runner.RunError as e:
         if not e.partial:
             raise
@@ -533,7 +543,7 @@ def _run(items, record=True):
             if entry is None and (res.get("ok") or undo_spec):
                 res["msg"] = f"{describe(aid, params)}: applied{'' if res.get('ok') else ' in part'}, but not saved in the Journal, so it cannot be undone from there."
                 if res.get("before") is not None:
-                    res["msg"] += f" Previous value: {json.dumps(res['before'], ensure_ascii=False)}"
+                    res["msg"] += "\n" + f"Previous value: {json.dumps(res['before'], ensure_ascii=False)}"
         out.append({"id": aid, "ok": bool(res.get("ok")), "msg": res.get("msg") or "", "journal": entry["id"] if entry else None})
     for it in items:
         if it not in known:
@@ -551,12 +561,12 @@ def undo_spec(entry_id):
 def describe_undo(spec):
     """What the undo really does, from its content and not from the stored title."""
     try:
-        text = describe(spec["action"], spec["params"])
+        text = language.tr(describe(spec["action"], spec["params"]))
         if spec["action"] in ("power.restore", "power.settings", "nic.restore", "wsl.restore", "svc.start", "smb1.on"):
             text += " " + json.dumps(spec["params"], ensure_ascii=False)
         return text
     except Exception:
-        return "unknown"
+        return language.tr("unknown")
 
 
 def undo(entry_id, expected=None):
