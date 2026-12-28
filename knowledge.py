@@ -106,6 +106,7 @@ KNOWN = {
     "node.exe": ("Development", "Node.js: runs JavaScript programs. Often used by development tools, local servers or CLIs.", "yes"),
     "python.exe": ("Development", "Python interpreter: runs Python scripts (including this monitor).", "yes"),
     "pythonw.exe": ("Development", "Python interpreter without a window: runs Python scripts in the background.", "yes"),
+    "tweakatoo.exe": ("Development", "This dashboard. To close it, right-click its icon next to the clock and choose Exit.", "yes"),
     "pwsh.exe": ("Development", "PowerShell 7: shell and scripting language.", "yes"),
     "powershell.exe": ("Development", "Windows PowerShell 5.1: shell and scripting language.", "yes"),
     "cmd.exe": ("Development", "Windows Command Prompt.", "yes"),

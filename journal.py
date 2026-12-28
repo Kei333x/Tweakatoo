@@ -1,6 +1,6 @@
 """Journal of changes: every change made by the monitor (or noted by hand) with date, before/after and undo.
 
-Data lives in data\\journal.json. Entries with "undo" can be undone from the dashboard; manual notes
+Data lives in data\\journal.json (paths.py says where). Entries with "undo" can be undone from the dashboard; manual notes
 record changes made outside the program (e.g. "reseated the graphics card") and also appear
 as markers in the Sentinel history.
 
@@ -14,10 +14,10 @@ import threading
 import time
 import uuid
 
+import paths
 from winsafe import as_user
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-DATA = os.path.join(HERE, "data")
+DATA = paths.DATA
 FILE = os.path.join(DATA, "journal.json")
 _lock = threading.Lock()
 _RETRIES, _RETRY_DELAY = 5, 0.1
@@ -120,7 +120,7 @@ def check():
 
 def problems():
     """Messages for the dashboard: damaged copies set aside and the last entry that could not be saved."""
-    out = [f"The journal was damaged and a new one was started. The old file is kept in data\\{os.path.basename(p)} (move it elsewhere to hide this message)."
+    out = [f"The journal was damaged and a new one was started. The old file is {p} (move it elsewhere to hide this message)."
            for p in sorted(glob.glob(os.path.join(glob.escape(DATA), "journal.corrupt-*.json")))]
     return out + ([_write_error] if _write_error else [])
 

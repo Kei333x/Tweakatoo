@@ -3,7 +3,7 @@
 - Icon: opens the dashboard, shows the Sentinel status, closes the monitor. When a new critical event appears
   (graphics driver reset, WHEA error, unexpected shutdown, blue screen) it shows a notification.
   Requires the pystray library; without it the monitor still works, just without the icon.
-- Automatic start: "MonitorProcessi" value in HKCU\\...\\Run that launches pythonw monitor.py --no-browser --tray.
+- Automatic start: "MonitorProcessi" value in HKCU\\...\\Run that launches the monitor with --no-browser --tray.
 """
 import os
 import re
@@ -14,6 +14,7 @@ import winreg
 
 import journal
 import language
+import paths
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -27,6 +28,8 @@ def _pythonw():
 
 
 def autostart_command():
+    if paths.PACKAGED:
+        return f'"{sys.executable}" --no-browser --tray'
     return f'"{_pythonw()}" "{os.path.join(HERE, "monitor.py")}" --no-browser --tray'
 
 
@@ -88,7 +91,7 @@ def _outline(path, scale):
     return points
 
 
-def _icon_image(alert=False):
+def _icon_image(alert=False, side=64):
     """The cockatoo with the wrench: its crest is up when something needs attention."""
     from PIL import Image, ImageDraw
     size, scale = 256, 8
@@ -101,7 +104,7 @@ def _icon_image(alert=False):
     mask = Image.new("L", (size, size), 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, size - 1, size - 1), 7 * scale, fill=255)
     img.putalpha(mask)
-    return img.resize((64, 64), Image.LANCZOS)
+    return img.resize((side, side), Image.LANCZOS)
 
 
 def _toggle_autostart(icon):

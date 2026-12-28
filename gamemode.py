@@ -14,16 +14,16 @@ import time
 import psutil
 
 import journal
+import paths
 from winsafe import CREATE_NO_WINDOW, start_app, system_exe
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-DATA = os.path.join(HERE, "data")
+DATA = paths.DATA
 STATE = os.path.join(DATA, "gamemode.json")
 SETTINGS = os.path.join(DATA, "settings.json")
 
 # Programs that must never be suggested or closed
 PROTECTED = {"explorer.exe", "dwm.exe", "csrss.exe", "winlogon.exe", "services.exe", "lsass.exe", "svchost.exe", "system",
-             "python.exe", "pythonw.exe", "nvcontainer.exe", "nvdisplay.container.exe", "audiodg.exe", "msmpeng.exe",
+             "python.exe", "pythonw.exe", "tweakatoo.exe", "nvcontainer.exe", "nvdisplay.container.exe", "audiodg.exe", "msmpeng.exe",
              "searchhost.exe", "startmenuexperiencehost.exe", "shellexperiencehost.exe", "textinputhost.exe", "ctfmon.exe",
              "sihost.exe", "taskhostw.exe", "runtimebroker.exe", "applicationframehost.exe", "fontdrvhost.exe", "conhost.exe",
              "openrgb.exe", "steam.exe", "steamwebhelper.exe", "epicgameslauncher.exe", "riotclientservices.exe", "vgc.exe",

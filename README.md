@@ -30,9 +30,13 @@ Tweakatoo (formerly PC-control) lists every running process and explains what it
 | **Tools** | Game mode, before/after benchmark, automatic startup with a notification-area icon |
 | **Journal** | A record of every change made, with the previous value and an undo |
 
-No installation, no account, no libraries in the browser: a local Python server and a single web page.
+No account, no telemetry, no libraries in the browser: a local server and a single web page. It comes as an installer, as a folder to run without installing, or as Python source.
 
 ## Quick start
+
+**With the installer** (no Python needed): download `Tweakatoo-<version>-setup.exe` from [Releases](https://github.com/Kei333x/Tweakatoo/releases), run it and open **Tweakatoo** from the Start menu. The file is not signed: Windows may show "Windows protected your PC"; first compare its fingerprint with `SHA256SUMS.txt` (`Get-FileHash <file>`), then choose **More info → Run anyway**.
+
+**From source:**
 
 ```powershell
 git clone https://github.com/Kei333x/Tweakatoo.git
@@ -50,7 +54,7 @@ The browser opens at http://127.0.0.1:8765. Alternatively, download the ZIP from
 - [Crash Analyzer](#crash-analyzer)
 - [Privacy and security](#privacy-and-security)
 - [Network test from the terminal](#network-test-from-the-terminal)
-- [How to add a description](#how-to-add-a-description)
+- [How to add a description](#how-to-add-a-description) · [How to build the installer](#how-to-build-the-installer)
 - [Local API](#local-api) · [Project structure](#project-structure)
 - [Known limitations](#known-limitations)
 - [Contributing](#contributing) · [License](#license)
@@ -110,7 +114,10 @@ The browser opens at http://127.0.0.1:8765. Alternatively, download the ZIP from
 
 ## Requirements
 
-- Windows 10 or 11
+- Windows 10 or 11, 64-bit for the installer
+
+The installer and the no-install ZIP contain everything. Only to run from source:
+
 - Python 3.10 or later
 - Python dependencies (see `requirements.txt`):
 
@@ -124,9 +131,17 @@ python -m pip install --user -r requirements.txt
 | [Pillow](https://github.com/python-pillow/Pillow) | Program icons | MIT-CMU |
 | [pystray](https://github.com/moses-palmer/pystray) | Notification-area icon (optional) | LGPL-3.0 |
 
-The dependencies are installed with `pip` and are not included in the repository.
+The dependencies are not included in the repository. The installer and the ZIP contain them, with their licenses in `THIRD-PARTY-NOTICES.txt`.
 
 ## Starting
+
+**Installed:** in the Start menu, **Tweakatoo** starts the monitor with its icon and opens the browser; **Tweakatoo (administrator)** does the same with administrator rights. The program is in `C:\Program Files\Tweakatoo`; Journal, settings and reports are in `%LOCALAPPDATA%\Tweakatoo`, also when `Tweakatoo.exe` is run from the ZIP.
+
+- **To update:** close Tweakatoo from its icon and run the new installer. The data is kept.
+- **To uninstall:** Windows Settings → Apps. The changes made to Windows stay: to go back, undo them in the Journal first. The data is kept too; delete `%LOCALAPPDATA%\Tweakatoo` if you no longer need it.
+- **To bring the data over from a copy run from source:** with both closed, copy its `data` and `crash_reports` folders to `%LOCALAPPDATA%\Tweakatoo`.
+
+**From source:**
 
 | File | What it does |
 |---|---|
@@ -207,11 +222,11 @@ The same settings can be given with the environment variables `CRASH_MODE` (`1`/
   - full Crash Analyzer analysis with WinDbg: downloads debug symbols from Microsoft servers and, if you ask for it, WinDbg itself.
   - the only thing that does not depend on you: when the monitor asks Windows to check the digital signature of a program, Windows itself may contact Microsoft or the certificate authority.
 - **Reversible changes**: before changing a setting the monitor saves the previous value in the Journal, from which you can undo it. Deletions only concern what regenerates on its own, crash dumps, replaced Windows components and the leftovers you choose, using the Recycle Bin when possible.
-- **Administrator rights**: operations that need them go through an explicit UAC prompt. With `Start as administrator.bat` the whole server runs with elevated privileges: use it only when you need to see protected system processes. In this mode the dashboard opens only from the monitor itself or from its icon, not by typing the address, each change is also confirmed in a Windows dialog, and the cleanups of development tools and Docker and the deletion of large files and leftovers are not available. After reloading the page, open it again from the icon.
+- **Administrator rights**: operations that need them go through an explicit UAC prompt. With **Tweakatoo (administrator)** or `Start as administrator.bat` the whole server runs with elevated privileges: use it only when you need to see protected system processes. In this mode the dashboard opens only from the monitor itself or from its icon, not by typing the address, each change is also confirmed in a Windows dialog, and the cleanups of development tools and Docker and the deletion of large files and leftovers are not available. After reloading the page, open it again from the icon.
 - **Request protection**: every request must come from the dashboard: the server checks the Host and Origin headers and a session key, new at each start, that only the page receives, when it is opened by a program of the same Windows user. Settings that can be changed are a closed list decided by the server.
-- **What it does not protect from**: a malicious program already running with your user account. It can read the page like the browser does, or take the single-use address with which the monitor opens it, and can modify the files of the monitor, which are in a normal folder, before the next start. For this reason it is better not to keep the monitor running as administrator.
+- **What it does not protect from**: a malicious program already running with your user account. It can read the page like the browser does, or take the single-use address with which the monitor opens it, and, when the monitor runs from source or from the ZIP, can modify its files, which are in a normal folder, before the next start. The installed program is in `Program Files`, where that takes administrator rights. In any case it is better not to keep the monitor running as administrator.
 - **Crash Analyzer reports**: they contain data from your PC, see the warning in the [Crash Analyzer](#crash-analyzer) section.
-- **Local data**: journal, benchmarks and settings are in `data\`, reports in `crash_reports\`; both folders are excluded from the repository.
+- **Local data**: journal, benchmarks and settings are in `data\`, reports in `crash_reports\`: inside `%LOCALAPPDATA%\Tweakatoo` for the packaged program, in its own folder when run from source (both are excluded from the repository).
 
 ## Network test from the terminal
 
@@ -287,6 +302,7 @@ Requests to `/api/…` need the `X-Session-Key` header with the key found in the
 | `runner.py` | Running PowerShell scripts, with a single UAC prompt per group of operations |
 | `winsafe.py` | Safe start of Windows programs: full paths, verified scripts, programs opened without administrator rights |
 | `language.py` | Language of the interface: translates the texts on their way out, from the files in `languages\` |
+| `paths.py` | Where the data of the user is kept, installed or run from source |
 | `journal.py` | Journal of interventions (`data\journal.json`) |
 | `cleanup.py` | Guided cleanup: sizes and emptying of caches and temporary files |
 | `bigfiles.py` | Large files: on-request search by category, deletable leftovers (Recycle Bin, UAC), also runnable on its own (`python bigfiles.py [GB]`) |
@@ -297,6 +313,7 @@ Requests to `/api/…` need the `X-Session-Key` header with the key found in the
 | `crash_analyzer.ps1` | Crash Analyzer: crashes, blue screens, hardware errors, disks, drivers and platform (Italian/English) |
 | `CrashAnalyzer.bat` | Starts Crash Analyzer from this folder with the interactive menu |
 | `build_standalone.py` | Creates `dist\CrashAnalyzer.bat`, the single-file version to use on other PCs |
+| `build_app.py` | Creates `Tweakatoo.exe`, its installer and the no-install ZIP in `dist\`, with the recipes in `installer\` |
 | `network.py` | Live network speed, stability test (ICMP ping) and DNS server comparison; also runnable on its own |
 | `index.html` | Web interface (HTML, CSS and JavaScript, no external libraries; the title font is inside the file) |
 | `tests\` | Automated tests: pytest for Python, Pester in `tests\ps\` for PowerShell |
@@ -319,7 +336,19 @@ Requests to `/api/…` need the `X-Session-Key` header with the key found in the
 - Game mode closes programs like the X button: those that ask to save stay open, unless forced closing is enabled.
 - The notification-area icon needs the `pystray` library (in `requirements.txt`); without it the monitor works anyway.
 - The monitor's data (journal, benchmarks, settings, game mode state) is in `data\`.
+- The installer and `Tweakatoo.exe` are not digitally signed: Windows SmartScreen and some antivirus programs may warn about them.
+- Uninstalling removes the automatic start only for the user who uninstalls: other users of the PC turn it off in Task Manager → Startup apps.
+- In the packaged program the "pip cache" item of Cleanup appears only if `pip` is in `PATH`.
 - Windows only.
+
+## How to build the installer
+
+```powershell
+python -m pip install --user -r requirements-build.txt
+python build_app.py
+```
+
+The files go in `dist\`. The installer also needs [NSIS](https://nsis.sourceforge.io) 3.11 or later (`--nsis` gives the path of `makensis.exe` if it is not found); without it only the ZIP is created.
 
 ## Contributing
 

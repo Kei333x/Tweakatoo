@@ -14,9 +14,10 @@ import re
 import sys
 
 import journal
+import paths
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FILE = os.path.join(HERE, "data", "language.json")
+FILE = os.path.join(paths.DATA, "language.json")
 LANGUAGES = {"en": "English", "it": "Italiano"}
 MAX_LENGTH, MAX_CACHE, MAX_DEPTH = 1500, 20000, 5
 

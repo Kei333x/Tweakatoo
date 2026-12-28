@@ -288,3 +288,16 @@ def test_debugger_gets_a_protected_profile():
 def test_crash_analyzer_keeps_bom_and_crlf():
     data = open(os.path.join(os.path.dirname(runner.__file__), "crash_analyzer.ps1"), "rb").read()
     assert data.startswith(b"\xef\xbb\xbf") and data.count(b"\n") == data.count(b"\r\n")
+
+
+def test_dangerous_variables_are_removed_before_openssl_loads():
+    import subprocess
+    import sys
+    code = ("import os, sys; seen = []\n"
+            "sys.addaudithook(lambda e, a: seen.append(sorted(k for k in os.environ if k.startswith(('OPENSSL_', 'COR_')))) if e == 'import' and a[0] in ('_hashlib', '_ssl') else None)\n"
+            "import monitor; print(seen)")
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env = {**os.environ, "OPENSSL_MODULES": "x", "COR_PROFILER": "x"}
+    out = subprocess.run([sys.executable, "-c", code], cwd=root, env=env, capture_output=True, text=True, timeout=60)
+    seen = out.stdout.strip()
+    assert "[]" in seen and "OPENSSL_" not in seen and "COR_" not in seen, seen + out.stderr

@@ -21,10 +21,10 @@ import psutil
 
 import journal
 import network
+import paths
 from winsafe import as_user
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-FILE = os.path.join(HERE, "data", "benchmarks.json")
+FILE = os.path.join(paths.DATA, "benchmarks.json")
 
 _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 _k32.CreateFileW.restype = wintypes.HANDLE

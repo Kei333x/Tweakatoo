@@ -15,6 +15,7 @@ from ctypes import wintypes
 import psutil
 
 import journal
+import paths
 import runner
 from winsafe import CREATE_NO_WINDOW, WINDIR, as_user, is_admin, is_link, open_folder
 
@@ -164,6 +165,9 @@ def _temp_dir():
 
 # Each entry: id, group, title, folders (for the size), cleanup method, programs to close first,
 # administrator, recommended, note. Entries whose folder does not exist are not shown.
+# The packaged program is its own interpreter: "Tweakatoo.exe -m pip" would only start another Tweakatoo
+_PIP = {"cmd": ["pip", "cache", "purge"], "tool": "pip"} if paths.PACKAGED else {"cmd": [sys.executable, "-m", "pip", "cache", "purge"]}
+
 TARGETS = [
     {"id": "temp", "group": "Windows", "title": "User temporary files", "paths": [_temp_dir()],
      "clean": "files", "age": 86400, "note": "Only files older than one day: those in use by open programs are left alone.", "rec": True},
@@ -188,7 +192,7 @@ TARGETS = [
      "note": "Emptying the Recycle Bin permanently deletes the files.", "rec": False},
     {"id": "npm", "group": "Development", "title": "npm cache", "paths": [os.path.join(LOCAL, "npm-cache")], "clean": "cmd", "cmd": ["npm", "cache", "clean", "--force"],
      "tool": "npm", "note": "It fills up again the next time you install packages.", "rec": True},
-    {"id": "pip", "group": "Development", "title": "pip cache", "paths": [os.path.join(LOCAL, r"pip\cache")], "clean": "cmd", "cmd": [sys.executable, "-m", "pip", "cache", "purge"],
+    {"id": "pip", "group": "Development", "title": "pip cache", "paths": [os.path.join(LOCAL, r"pip\cache")], "clean": "cmd", **_PIP,
      "note": "It fills up again the next time you install packages.", "rec": True},
     {"id": "uv", "group": "Development", "title": "uv cache", "paths": _uv_caches(), "clean": "cmd", "cmd": ["uv", "cache", "clean"], "tool": "uv",
      "env_path": "UV_CACHE_DIR", "env": {"UV_LOCK_TIMEOUT": "15"},

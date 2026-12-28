@@ -19,13 +19,14 @@ from datetime import datetime
 
 import psutil
 
+import paths
 from winsafe import CREATE_NO_WINDOW, EXPLORER, POWERSHELL, WORK, as_user, is_admin, open_folder, ps_quote, verified_script
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "crash_analyzer.ps1")
 with open(SCRIPT, "rb") as _f:
     SCRIPT_BYTES = _f.read()  # read once: a copy modified while the monitor runs does not match and is not started
-REPORTS = os.path.join(HERE, "crash_reports")
+REPORTS = paths.REPORTS
 
 # ---------------------------------------------------------------- Sentinel
 

@@ -4,11 +4,18 @@ Start:  python monitor.py   ->  opens http://127.0.0.1:8765
 Runs locally only (127.0.0.1): no data leaves the PC.
 Dependencies: see requirements.txt. Documentation: README.md, CHANGELOG.md, ROADMAP.md.
 """
+import os
+
+# Any program of the user can set these in the registry, and Windows gives them to elevated programs too: they make OpenSSL
+# (loaded by hashlib, so this comes before every other import) and the .NET of PowerShell load a DLL of its choice.
+for _name in list(os.environ):
+    if _name.upper().startswith(("OPENSSL_", "COR_", "COMPLUS_")):
+        del os.environ[_name]
+
 import ctypes
 import hashlib
 import hmac
 import json
-import os
 import re
 import secrets
 import socket
@@ -37,6 +44,7 @@ import icons
 import journal
 import language
 import network
+import paths
 import tray
 from gpu import GpuMonitor, ENGINE_NAMES
 from knowledge import KNOWN, CATEGORY_BY_PATH, MUST_BE_SYSTEM32
@@ -596,7 +604,7 @@ def _port_owner():
             if c.pid and c.status == psutil.CONN_LISTEN and tuple(c.laddr) == (HOST, PORT):
                 procs = {p.pid: p for p in system_processes()}  # the user name of an elevated monitor cannot be read, its session can
                 owner, me = procs[c.pid], procs[os.getpid()]
-                return owner.image.lower().startswith("python") and owner.session == me.session, owner.image
+                return (owner.image.lower().startswith("python") or owner.image.lower() == "tweakatoo.exe") and owner.session == me.session, owner.image
     except (psutil.Error, OSError, KeyError):
         pass
     return False, "another program"
@@ -955,6 +963,8 @@ _icon = None
 
 def main():
     global _tray_running, _icon
+    if paths.PACKAGED:
+        ctypes.windll.kernel32.SetDllDirectoryW(None)  # set by PyInstaller and inherited: other programs would load our DLLs
     try:
         server = Server((HOST, PORT), Handler)
     except OSError:
@@ -977,7 +987,7 @@ def main():
     print(f"Tweakatoo running at http://{HOST}:{PORT}  (Ctrl+C to quit)")
     if "--no-browser" not in sys.argv:
         threading.Timer(1.0, open_dashboard).start()
-    icon = tray.Tray(open_dashboard, health.sentinel, lambda: os._exit(0), changes_running, close_to_changes) if "--tray" in sys.argv else None
+    icon = tray.Tray(open_dashboard, health.sentinel, lambda: os._exit(0), changes_running, close_to_changes) if "--tray" in sys.argv or paths.PACKAGED else None
     if icon and icon.available():
         # The icon must run on the main thread; the server moves to a secondary thread
         serving = threading.Thread(target=server.serve_forever, daemon=True)

@@ -2,7 +2,7 @@
 
 Planned ideas and improvements, in rough order of priority. No date is guaranteed.
 
-## Next version (3.2)
+## Next version (3.3)
 
 - [ ] Crash Analyzer: comparison between two reports (before and after an intervention).
 - [ ] **Temperatures** of CPU and GPU, where the sensors are accessible (for example through LibreHardwareMonitor, if present), also in Crash Analyzer reports.
@@ -35,13 +35,13 @@ From the code review:
 
 Other:
 
-- [ ] Single executable (for example with PyInstaller), runnable without installing Python.
 - [ ] GPU counter reading that includes newly started processes right away.
 - [ ] Persistent settings (port, refresh interval, visible columns).
 - [ ] Cleanup: read the real location of the npm, pip, Yarn and pnpm caches (today the default folder is measured; for uv this is already the case).
 
 ## Done
 
+- [x] **Installer** and `Tweakatoo.exe`, without installing Python (3.2)
 - [x] **Italian interface**, with a language selector (3.1)
 - [x] Undo of changes that stop halfway, more cautious deletions, keyboard use and accessibility, lighter dashboard and process reading, tests for every module, new name and look (3.0)
 - [x] Cleanup: **large files** on disk by category and a deletable "left unused" group (2.1)
